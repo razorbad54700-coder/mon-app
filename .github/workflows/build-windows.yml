@@ -3,6 +3,9 @@ name: Build Windows (.exe)
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write # pour publier la release
+
 jobs:
   build:
     runs-on: windows-latest
@@ -19,3 +22,19 @@ jobs:
         with:
           name: MonApp-Windows
           path: release/*.exe
+      - name: Préparer l'appli web (pour le dossier serveur/web)
+        shell: pwsh
+        run: Compress-Archive -Path dist/* -DestinationPath MonApp-Web.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MonApp-Web
+          path: MonApp-Web.zip
+      - name: Publier dans « Releases » (sert à prévenir les utilisateurs d'une nouvelle version)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="v$VERSION"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "MonApp $VERSION" --notes "MonApp version $VERSION" --latest
+          gh release upload "$TAG" release/*.exe MonApp-Web.zip --clobber
