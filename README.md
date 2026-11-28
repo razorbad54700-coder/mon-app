@@ -49,3 +49,9 @@ Onglet **Actions** de GitHub → **Build Windows (.exe)** / **Build Android (.ap
 - Automod : limite de mentions, de majuscules, de répétitions, liens d'invitation ; action = refuser / avertir / mettre en pause ; sanction automatique après N avertissements (pause, exclusion ou bannissement).
 - Signalements : bouton « Signaler » sur chaque message, file d'attente pour les modérateurs (supprimer, résolu, rejeter).
 - Verrouillage du serveur (anti-raid), âge minimum du compte, bannissements temporaires, suppression en masse des derniers messages d'un salon, journal enrichi.
+
+## Phase 10 — Accès à distance
+- `serveur/lancer-serveur-avec-tunnel.bat` : serveur + tunnel https Cloudflare (adresse affichée et sauvegardée dans `data/adresse-publique.txt`).
+- Le serveur peut héberger l'appli web (dossier `serveur/web`, zip `MonApp-Web` produit par le build Windows) : les amis l'ouvrent dans un navigateur.
+- Les builds publient une Release GitHub ; avec `"githubRepo"` dans `config.json`, les applis affichent « Nouvelle version disponible ».
+- Les limites par IP utilisent la vraie adresse du visiteur derrière le tunnel ; l'adresse saisie sans `http(s)://` devient https pour un nom de domaine.

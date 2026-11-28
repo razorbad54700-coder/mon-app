@@ -141,11 +141,20 @@ function write(key: string, value: string | null) {
 export function normalizeAddress(input: string): string {
   let a = input.trim().replace(/\/+$/, '')
   if (!a) return ''
-  if (!/^https?:\/\//i.test(a)) a = 'http://' + a
+  if (!/^https?:\/\//i.test(a)) {
+    // sans « http(s):// » : une adresse avec un port ou une IP locale = http, un nom de domaine = https
+    const host = a.split('/')[0]
+    const local = /:\d+$/.test(host) || /^(localhost|\d{1,3}(\.\d{1,3}){3})$/i.test(host.split(':')[0]) || !host.includes('.')
+    a = (local ? 'http://' : 'https://') + a
+  }
   return a
 }
 
-let base = read(K_SERVER)
+// Quand l'appli est ouverte depuis le serveur lui-même (navigateur), on utilise automatiquement son adresse
+const hosted = typeof window !== 'undefined' && (window as unknown as { __MONAPP_HOSTED__?: boolean }).__MONAPP_HOSTED__ === true
+let base = read(K_SERVER) || (hosted ? window.location.origin : '')
+if (hosted && base !== window.location.origin) base = window.location.origin
+export const isHosted = hosted
 export const getServerAddress = () => base
 export function setServerAddress(address: string) {
   base = normalizeAddress(address)
@@ -519,3 +528,22 @@ export type Report = { id: string; channelId: string; channelName: string; msgId
 export const listReports = async (sid: string, status = 'open') => (await call<{ reports: Report[] }>('GET', `/servers/${sid}/reports?status=${status}`)).reports
 export const handleReport = (sid: string, rid: string, action: 'resolve' | 'dismiss' | 'delete') => call('POST', `/servers/${sid}/reports/${rid}`, { action })
 export const purgeChannel = (channelId: string, count: number, userId?: string) => call<{ deleted: number }>('POST', `/channels/${channelId}/purge`, { count, userId })
+
+// ---------- Phase 10 : nouvelle version ----------
+declare const __APP_VERSION__: string
+export const APP_VERSION: string = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0'
+export type UpdateInfo = { enabled: boolean; version?: string; page?: string; notes?: string; error?: string; assets?: { name: string; url: string }[] }
+export async function checkUpdate(): Promise<UpdateInfo | null> {
+  try {
+    const r = await fetch(base + '/api/update')
+    return r.ok ? ((await r.json()) as UpdateInfo) : null
+  } catch {
+    return null
+  }
+}
+// true si a est plus récent que b (ex. « 0.10.0 » > « 0.9.3 »)
+export function isNewer(a: string, b: string): boolean {
+  const x = a.split('.').map((n) => parseInt(n, 10) || 0), y = b.split('.').map((n) => parseInt(n, 10) || 0)
+  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0)
+  return false
+}

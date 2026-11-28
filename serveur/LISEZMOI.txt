@@ -44,3 +44,51 @@ Sans cette étape, le bouton « Continuer avec Google » dit simplement que ce n
 === Réglages avancés d'un serveur ===
 Paramètres du serveur > Apparence / Modération & limites / Invitations / Journal, et options de chaque salon
 (catégorie, salon privé par rôle, limite vocale, 18+, monter/descendre).
+
+=====================================================================
+PHASE 10 : ACCÈS À DISTANCE, APPLI WEB, MISES À JOUR
+=====================================================================
+
+--- 1) Faire entrer tes amis (accès à distance) ---
+Par défaut, ton serveur n'est joignable que depuis ton PC / ta maison.
+Pour que tes amis se connectent de chez eux :
+  1. Au lieu de « lancer-serveur.bat », double-clique sur « lancer-serveur-avec-tunnel.bat ».
+  2. La première fois, il télécharge tout seul un petit outil gratuit (cloudflared, de Cloudflare). Si Windows
+     demande une autorisation (pare-feu), accepte.
+  3. Au bout de quelques secondes, la fenêtre affiche : « ACCÈS À DISTANCE PRÊT » et une adresse en
+     https://....trycloudflare.com . L'adresse est aussi écrite dans le fichier data/adresse-publique.txt.
+  4. Envoie à tes amis : cette adresse + ton code d'inscription (affiché en haut de la fenêtre).
+     Dans l'appli, le menu du serveur > « Copier l'invitation complète » prépare le message pour toi.
+À savoir :
+  - Cette adresse CHANGE à chaque redémarrage : redonne la nouvelle à tes amis.
+  - Ton PC doit rester allumé avec la fenêtre ouverte pour que le serveur marche.
+  - Garde un code d'inscription (sinon n'importe qui avec l'adresse pourrait créer un compte).
+  - Ne donne jamais le dossier « data » à personne (mots de passe chiffrés, messages).
+
+--- 2) Appli web : tes amis n'installent rien ---
+  1. Va sur ton dépôt GitHub > Actions (ou Releases) et télécharge « MonApp-Web » (MonApp-Web.zip).
+  2. Décompresse-le DANS le dossier « serveur/web » : on doit trouver serveur/web/index.html .
+  3. Relance le serveur. Tes amis ouvrent l'adresse du tunnel dans Chrome/Edge : c'est l'appli, avec micro,
+     caméra et partage d'écran (le https du tunnel est ce qui rend ça possible).
+  Quand tu mets une nouvelle version dans serveur/web, tout le monde l'a en rechargeant la page.
+
+--- 3) Prévenir quand il y a une nouvelle version (.exe / .apk) ---
+  1. Dans data/config.json, ajoute :   "githubRepo": "ton-pseudo-github/nom-du-depot",
+     (virgule à la ligne d'avant !). Relance le serveur.
+  2. Chaque fois que tu lances « Build Windows » / « Build Android » sur GitHub, une « Release » est créée ou mise
+     à jour à partir du numéro "version" de package.json.
+  3. Pour publier une mise à jour : change "version" dans package.json (ex. 0.10.0 -> 0.11.0), lance les builds.
+     Les applis des amis affichent alors un bandeau « Nouvelle version disponible » avec le bouton Télécharger.
+  (Le remplacement du .exe se fait à la main : télécharger, lancer la nouvelle version.)
+
+--- 4) Limites à connaître ---
+  - Voix / vidéo / partage d'écran passent directement d'une personne à l'autre (pas par ton PC). Chez certains
+    fournisseurs d'accès (réseaux très fermés), ça peut ne pas passer sans « serveur TURN ». Si c'est ton cas,
+    tu peux en ajouter un dans config.json :
+        "turn": { "urls": "turn:ADRESSE:3478", "username": "...", "credential": "..." }
+    (il faut en louer ou en héberger un ; je ne peux pas en fournir un gratuit fiable).
+  - La connexion Google exige une adresse https FIXE déclarée chez Google. L'adresse du tunnel gratuit change
+    à chaque fois : la connexion Google reste donc utilisable depuis ton PC (http://localhost), pas à distance.
+    (Il faudrait un nom de domaine à toi et un tunnel Cloudflare « nommé ».)
+  - Autre solution possible : playit.gg (outil à installer, adresse plus stable mais sans https d'après leur
+    documentation : à vérifier chez eux). Dans ce cas tape l'adresse avec son port dans l'appli (ex. xxx.ply.gg:1234).

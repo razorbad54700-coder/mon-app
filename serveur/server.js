@@ -864,9 +864,20 @@ google.accounts.id.renderButton(document.getElementById('g'),{theme:'filled_blue
 }
 
 // ---------- Limite anti-force-brute ----------
+// Derrière le tunnel, toutes les connexions viennent de 127.0.0.1 : on lit alors la vraie adresse
+// dans l'en-tête du tunnel. Pour une connexion directe, on ignore ces en-têtes (faciles à falsifier).
+const isLoopback = (a) => a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1'
+function clientIp(req) {
+  const a = req.socket.remoteAddress
+  if (isLoopback(a)) {
+    const h = req.headers['cf-connecting-ip'] || String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
+    if (h) return h
+  }
+  return a
+}
 const attempts = new Map()
 function limit(req) {
-  const ip = req.headers['cf-connecting-ip'] || (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress
+  const ip = clientIp(req)
   const now = Date.now()
   const a = attempts.get(ip)
   if (!a || now > a.reset) return void attempts.set(ip, { n: 1, reset: now + 5 * 60 * 1000 })
@@ -928,14 +939,169 @@ function serveDataUrl(res, value) {
   send(res, 200, Buffer.from(a[2], 'base64'), { 'Content-Type': a[1], 'Cache-Control': FOREVER })
 }
 
+// ---------- Appli web hébergée par le serveur (dossier serveur/web) ----------
+const WEB_DIR = path.join(__dirname, 'web')
+const WEB_TYPES = {
+  html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8',
+  json: 'application/json; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp',
+  ico: 'image/x-icon', woff: 'font/woff', woff2: 'font/woff2', map: 'application/json', txt: 'text/plain; charset=utf-8', webmanifest: 'application/manifest+json',
+}
+const webReady = () => fs.existsSync(path.join(WEB_DIR, 'index.html'))
+const WEB_HOME_MISSING = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MonApp</title>
+<body style="font-family:system-ui;background:#313338;color:#dbdee1;max-width:560px;margin:60px auto;padding:0 16px;line-height:1.5">
+<h1>MonApp — le serveur fonctionne ✅</h1>
+<p>Il n'y a pas encore d'appli web ici. Pour que tes amis puissent s'en servir directement dans leur navigateur (sans rien installer),
+télécharge <b>MonApp-Web.zip</b> (GitHub, onglet Releases ou Actions) et décompresse-le dans le dossier <code>serveur/web</code>, puis recharge cette page.</p>
+<p>Sinon, ils peuvent utiliser l'appli Windows ou Android avec l'adresse de ce serveur.</p></body>`
+function serveWeb(req, res, p) {
+  if (!webReady()) {
+    if (p === '/') return send(res, 200, WEB_HOME_MISSING, { 'Content-Type': 'text/html; charset=utf-8' }), true
+    return false
+  }
+  let rel
+  try { rel = decodeURIComponent(p) } catch { return false }
+  if (rel.includes('\0')) return false
+  let file = path.normalize(path.join(WEB_DIR, rel))
+  if (file !== WEB_DIR && !file.startsWith(WEB_DIR + path.sep)) return false
+  let st = null
+  try { st = fs.statSync(file) } catch { /* absent */ }
+  if (st && st.isDirectory()) { file = path.join(file, 'index.html'); try { st = fs.statSync(file) } catch { st = null } }
+  if (!st) {
+    if (path.extname(rel)) return false // fichier inconnu : 404
+    file = path.join(WEB_DIR, 'index.html')
+  }
+  const ext = path.extname(file).slice(1).toLowerCase()
+  const type = WEB_TYPES[ext]
+  if (!type) return false
+  let data = fs.readFileSync(file)
+  const headers = { 'Content-Type': type }
+  if (path.basename(file) === 'index.html') {
+    // indique à l'appli qu'elle est servie par le serveur : elle utilisera cette adresse sans rien demander
+    data = Buffer.from(data.toString('utf8').replace('<head>', '<head><script>window.__MONAPP_HOSTED__=true</script>'))
+    headers['Cache-Control'] = 'no-cache'
+  } else if (/\/assets\//.test(file.replace(/\\/g, '/'))) headers['Cache-Control'] = FOREVER
+  send(res, 200, data, headers)
+  return true
+}
+
+// ---------- Nouvelle version (GitHub Releases) ----------
+const upd = { at: 0, data: { enabled: false } }
+async function latestRelease() {
+  const repo = config.githubRepo
+  if (!repo || !/^[\w.-]+\/[\w.-]+$/.test(repo)) return { enabled: false }
+  if (Date.now() - upd.at < 10 * 60 * 1000) return upd.data
+  try {
+    const r = await fetch(`${config.githubApi || 'https://api.github.com'}/repos/${repo}/releases/latest`, { headers: { 'User-Agent': 'MonApp-Server', Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(6000) })
+    if (!r.ok) throw new Error('HTTP ' + r.status)
+    const j = await r.json()
+    upd.data = {
+      enabled: true, version: String(j.tag_name || '').replace(/^v/, ''), page: j.html_url, notes: String(j.body || '').slice(0, 500),
+      assets: (j.assets || []).map((a) => ({ name: a.name, url: a.browser_download_url })),
+    }
+  } catch (e) {
+    upd.data = { enabled: true, error: 'Impossible de contacter GitHub : ' + e.message }
+  }
+  upd.at = Date.now()
+  return upd.data
+}
+
+// ---------- Tunnel https (Cloudflare « quick tunnel », sans compte) ----------
+const tunnel = { url: null, status: 'off', proc: null }
+const TUNNEL_MODE = process.env.MONAPP_TUNNEL || config.tunnel || ''
+function downloadFile(url, dest, hops = 0) {
+  return new Promise((resolve, reject) => {
+    if (hops > 6) return reject(new Error('trop de redirections'))
+    const lib = url.startsWith('https:') ? require('https') : http
+    lib.get(url, { headers: { 'User-Agent': 'MonApp-Server' } }, (r) => {
+      if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) {
+        r.resume()
+        return downloadFile(new URL(r.headers.location, url).toString(), dest, hops + 1).then(resolve, reject)
+      }
+      if (r.statusCode !== 200) { r.resume(); return reject(new Error('HTTP ' + r.statusCode)) }
+      const tmp = dest + '.part'
+      const out = fs.createWriteStream(tmp)
+      r.pipe(out)
+      out.on('finish', () => out.close(() => { fs.renameSync(tmp, dest); resolve() }))
+      out.on('error', reject)
+      r.on('error', reject)
+    }).on('error', reject)
+  })
+}
+async function ensureCloudflared() {
+  if (config.tunnelBin) return config.tunnelBin
+  const win = process.platform === 'win32'
+  const bin = path.join(DATA_DIR, 'bin', win ? 'cloudflared.exe' : 'cloudflared')
+  if (fs.existsSync(bin)) return bin
+  let url = config.tunnelDownloadUrl
+  if (!url) {
+    if (win && process.arch === 'x64') url = 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe'
+    else if (process.platform === 'linux' && process.arch === 'x64') url = 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64'
+    else throw new Error("Téléchargement automatique non prévu pour ce système : installe « cloudflared » toi-même et mets son chemin dans config.json (\"tunnelBin\").")
+  }
+  fs.mkdirSync(path.dirname(bin), { recursive: true })
+  console.log('  Tunnel : téléchargement de cloudflared (une seule fois)…')
+  await downloadFile(url, bin)
+  if (!win) fs.chmodSync(bin, 0o755)
+  return bin
+}
+let tunnelFails = 0
+async function startTunnel() {
+  tunnel.status = 'starting'
+  let bin
+  try { bin = await ensureCloudflared() } catch (e) {
+    tunnel.status = 'error'
+    console.log(`  Tunnel : échec — ${e.message}`)
+    return
+  }
+  const args = ['tunnel', '--url', `http://localhost:${PORT}`, '--no-autoupdate', ...(config.tunnelArgs || [])]
+  const proc = require('child_process').spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+  tunnel.proc = proc
+  const onData = (buf) => {
+    const m = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i.exec(buf.toString())
+    if (m && tunnel.url !== m[0]) {
+      tunnel.url = m[0]
+      tunnel.status = 'up'
+      tunnelFails = 0
+      try { fs.writeFileSync(path.join(DATA_DIR, 'adresse-publique.txt'), m[0] + '\n') } catch { /* ignoré */ }
+      console.log('')
+      console.log('  ============ ACCÈS À DISTANCE PRÊT ============')
+      console.log(`  Adresse à donner à tes amis : ${m[0]}`)
+      console.log(`  Code d'inscription          : ${config.codeInscription || '(aucun)'}`)
+      console.log(webReady() ? '  Ils peuvent aussi ouvrir cette adresse dans leur navigateur.' : "  (Ajoute l'appli web dans serveur/web pour qu'ils l'ouvrent dans un navigateur.)")
+      console.log('  Cette adresse change à chaque redémarrage du tunnel.')
+      console.log('  ===============================================')
+    }
+  }
+  proc.stdout.on('data', onData)
+  proc.stderr.on('data', onData)
+  proc.on('error', (e) => { tunnel.status = 'error'; console.log('  Tunnel : impossible de lancer cloudflared — ' + e.message) })
+  proc.on('exit', (code) => {
+    tunnel.proc = null; tunnel.url = null; tunnel.status = 'off'
+    if (shuttingDown) return
+    if (++tunnelFails > 5) return console.log('  Tunnel : arrêté après plusieurs échecs. Relance le serveur.')
+    console.log(`  Tunnel interrompu (code ${code}), nouvelle tentative dans 5 s…`)
+    setTimeout(() => void startTunnel(), 5000)
+  })
+}
+let shuttingDown = false
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { shuttingDown = true; try { tunnel.proc?.kill() } catch { /* ignoré */ } process.exit(0) })
+process.on('exit', () => { shuttingDown = true; try { tunnel.proc?.kill() } catch { /* ignoré */ } })
+
 async function route(req, res) {
   const url = new URL(req.url, 'http://x')
   const p = url.pathname
   const method = req.method
   let m
 
+  // ===== Appli web (pages hors /api) =====
+  if ((method === 'GET' || method === 'HEAD') && !p.startsWith('/api/') && p !== '/google' && serveWeb(req, res, p)) return
+  if ((method === 'GET' || method === 'HEAD') && !p.startsWith('/api/') && p !== '/google') throw new HttpError(404, 'Page introuvable.')
+
   // ===== Public =====
-  if (p === '/api/ping' && method === 'GET') return send(res, 200, { ok: true, app: 'MonApp', version: 9, signupCode: Boolean(config.codeInscription), google: Boolean(config.googleClientId) })
+  if (p === '/api/ping' && method === 'GET')
+    return send(res, 200, { ok: true, app: 'MonApp', version: 10, signupCode: Boolean(config.codeInscription), google: Boolean(config.googleClientId), web: Boolean(webReady()), publicUrl: tunnel.url })
+  if (p === '/api/update' && method === 'GET') return send(res, 200, await latestRelease())
+
 
   if ((m = /^\/api\/avatar\/([\w-]+)$/.exec(p)) && method === 'GET') return serveDataUrl(res, db.users[m[1]]?.avatar)
   if ((m = /^\/api\/banner\/([\w-]+)$/.exec(p)) && method === 'GET') return serveDataUrl(res, db.users[m[1]]?.banner)
@@ -2336,9 +2502,12 @@ server.listen(PORT, () => {
   console.log('  MonApp — serveur démarré')
   console.log(`  Port            : ${PORT}`)
   console.log(`  Données         : ${DATA_DIR}`)
-  console.log('  Version         : Phase 7')
+  console.log('  Version         : Phase 10')
   console.log(`  Code d'inscription : ${config.codeInscription || '(aucun)'}`)
   console.log(`  Adresse locale  : http://localhost:${PORT}`)
+  console.log(`  Appli web       : ${webReady() ? 'oui (dossier web)' : 'non (dossier serveur/web vide)'}`)
+  console.log(`  Accès à distance: ${TUNNEL_MODE === 'cloudflare' ? 'tunnel en cours de démarrage…' : 'désactivé (utilise lancer-serveur-avec-tunnel.bat)'}`)
   console.log('  Laisse cette fenêtre ouverte. Ctrl+C pour arrêter.')
   console.log('==============================================')
+  if (TUNNEL_MODE === 'cloudflare') void startTunnel()
 })

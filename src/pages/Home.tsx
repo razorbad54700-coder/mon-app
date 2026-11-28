@@ -36,7 +36,10 @@ export default function Home() {
   const [unread, setUnread] = useState<Record<string, number>>({})
   const [openMember, setOpenMember] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const [upd, setUpd] = useState<api.UpdateInfo | null>(null)
+  const [pub, setPub] = useState<{ url: string | null; web: boolean }>({ url: null, web: false })
   const [dms, setDms] = useState<api.DmInfo[]>([])
+  const [updHidden, setUpdHidden] = useState(false)
   const [dmId, setDmId] = useState<string | null>(null)
   const [pings, setPings] = useState<Record<string, number>>({})
   const [pending, setPending] = useState(0)
@@ -109,6 +112,13 @@ export default function Home() {
     const t = setInterval(() => void refreshServers(), 8000)
     return () => clearInterval(t)
   }, [refreshServers])
+  // Nouvelle version disponible ? + adresse publique du serveur (pour inviter des amis)
+  useEffect(() => {
+    void api.checkUpdate().then(setUpd)
+    const t = setInterval(() => void api.checkUpdate().then(setUpd), 30 * 60 * 1000)
+    fetch(api.getServerAddress() + '/api/ping').then((r) => r.json()).then((j: { publicUrl?: string | null; web?: boolean }) => setPub({ url: j.publicUrl ?? null, web: Boolean(j.web) })).catch(() => {})
+    return () => clearInterval(t)
+  }, [])
   useEffect(() => {
     void refreshDms()
     const t = setInterval(() => void refreshDms(), 20000)
@@ -173,6 +183,12 @@ export default function Home() {
 
   if (!profile) return null
 
+  function copyFullInvite() {
+    if (!server?.invite) return
+    const addr = pub.url ?? api.getServerAddress()
+    const text = `Rejoins mon serveur « ${server.name} » sur MonApp !\nAdresse du serveur : ${addr}\nCode d'invitation : ${server.invite}\n` + (pub.web ? "Tu peux ouvrir l'adresse directement dans ton navigateur, ou utiliser l'appli." : "Utilise l'appli MonApp et tape cette adresse.")
+    void navigator.clipboard?.writeText(text).then(() => { setToast('Invitation complète copiée : colle-la dans un message à ton ami ✅'); setTimeout(() => setToast(null), 4000) })
+  }
   function copyInvite() {
     if (!server?.invite) return
     void navigator.clipboard?.writeText(server.invite).then(() => {
@@ -245,6 +261,7 @@ export default function Home() {
             </button>
             {menu && (
               <div className="menu" onClick={() => setMenu(false)}>
+                {server.invite && <button onClick={copyFullInvite}>Copier l&apos;invitation complète (adresse + code) <Icon name="copy" size={16} /></button>}
                 {server.invite && <button onClick={copyInvite}>{copied ? 'Code copié !' : "Copier le code d'invitation"} <Icon name="copy" size={16} /></button>}
                 {canSettings && <button onClick={() => setSettings(true)}>Paramètres du serveur{(server.reportsOpen ?? 0) > 0 ? ` (${server.reportsOpen} signalement${(server.reportsOpen ?? 0) > 1 ? 's' : ''})` : ''} <Icon name="gear" size={16} /></button>}
                 {perms.manage_channels && <button onClick={() => setNewChannel('')}>Créer un salon <Icon name="plus" size={16} /></button>}
@@ -379,6 +396,17 @@ export default function Home() {
       {/* Zone principale */}
       <main className="chat">
         {toast && <div className="toast" onClick={() => setToast(null)}>{toast}</div>}
+        {!api.isHosted && upd?.enabled && upd.version && api.isNewer(upd.version, api.APP_VERSION) && !updHidden && (
+          <div className="toast" style={{ background: '#5865f233', color: '#c9cdfb', top: toast ? 44 : 0 }}>
+            Nouvelle version {upd.version} disponible (tu as la {api.APP_VERSION}).{' '}
+            {(() => {
+              const isApk = typeof (window as unknown as { Capacitor?: unknown }).Capacitor !== 'undefined'
+              const a = upd.assets?.find((x) => x.name.toLowerCase().endsWith(isApk ? '.apk' : '.exe'))
+              return <a href={a?.url ?? upd.page} target="_blank" rel="noreferrer">Télécharger</a>
+            })()}{' '}
+            <button className="small ghost" onClick={() => setUpdHidden(true)}>Plus tard</button>
+          </div>
+        )}
         {error && <div className="banner">{error}</div>}
         {homeMode ? (
           activeDm ? (
