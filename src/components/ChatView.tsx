@@ -31,12 +31,16 @@ export default function ChatView({
   me,
   members,
   onChanged,
+  dm,
+  onJump,
 }: {
   server: api.ServerInfo
   channel: api.Channel
   me: api.User
   members: api.Member[]
   onChanged: () => void
+  dm?: api.User
+  onJump?: (channelId: string) => void
 }) {
   const [messages, setMessages] = useState<api.Message[]>([])
   const [hasMore, setHasMore] = useState(false)
@@ -48,6 +52,14 @@ export default function ChatView({
   const [picker, setPicker] = useState(false)
   const [reactFor, setReactFor] = useState<string | null>(null)
   const taRef = useRef<HTMLTextAreaElement>(null)
+  const [replyTo, setReplyTo] = useState<api.Message | null>(null)
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null)
+  const [panel, setPanel] = useState<null | 'search' | 'pins'>(null)
+  const [query, setQuery] = useState('')
+  const [results, setResults] = useState<{ list: api.SearchResult[]; total: number } | null>(null)
+  const [pins, setPins] = useState<api.Message[]>([])
+  const picked = useRef<Record<string, string>>({}) // @pseudo choisi dans la liste -> id
+  const [mq, setMq] = useState<string | null>(null) // texte tapé après @
   const listRef = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
   const channelId = channel.id
@@ -69,6 +81,10 @@ export default function ChatView({
     setMessages([])
     setHasMore(false)
     setActive(null)
+    setReplyTo(null)
+    setEditing(null)
+    setPanel(null)
+    picked.current = {}
     void load()
   }, [load])
 
@@ -80,6 +96,10 @@ export default function ChatView({
       if (type === 'message') {
         const m = api.fixMessage(data as api.Message)
         setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]))
+      } else if (type === 'message_edited') {
+        const m = api.fixMessage(data as api.Message)
+        setMessages((prev) => prev.map((x) => (x.id === m.id ? m : x)))
+        setPins((prev) => (m.pinned ? (prev.some((x) => x.id === m.id) ? prev.map((x) => (x.id === m.id ? m : x)) : [...prev, m]) : prev.filter((x) => x.id !== m.id)))
       } else if (type === 'message_deleted') {
         setMessages((prev) => prev.filter((x) => x.id !== data.id))
       } else if (type === 'reaction') {
@@ -121,10 +141,13 @@ export default function ChatView({
     if ((!content && !image && !gif) || sending) return
     setSending(true)
     try {
-      const m = await api.sendMessage(channelId, content, gif ? null : image, gif)
+      let out = content
+      for (const [n, id] of Object.entries(picked.current)) out = out.split(`@${n}`).join(`<@${id}>`)
+      const m = await api.sendMessage(channelId, out, gif ? null : image, gif, replyTo?.id)
       setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]))
       stick.current = true
-      if (!gif) { setText(''); setImage(null) }
+      if (!gif) { setText(''); setImage(null); picked.current = {} }
+      setReplyTo(null)
       setError(null)
     } catch (e) {
       setError(errMsg(e))
@@ -154,6 +177,56 @@ export default function ChatView({
     requestAnimationFrame(() => { el.focus(); el.setSelectionRange(a + e.length, a + e.length) })
   }
 
+  // Rendu du texte : <@id> et @everyone en surbrillance
+  const nameOf = (id: string) => { const m = members.find((x) => x.id === id); return m ? api.displayName(m) : 'inconnu' }
+  function renderText(t: string) {
+    return t.split(/(<@[\w-]{8,40}>|@everyone\b)/g).map((part, i) => {
+      const mm = /^<@([\w-]+)>$/.exec(part)
+      if (mm) return <span key={i} className={'mention' + (mm[1] === me.id ? ' me' : '')}>@{nameOf(mm[1])}</span>
+      if (part === '@everyone') return <span key={i} className="mention me">@everyone</span>
+      return part
+    })
+  }
+  const candidates = mq === null ? [] : members.filter((m) => m.id !== me.id && (api.displayName(m).toLowerCase().includes(mq.toLowerCase()) || m.username.toLowerCase().includes(mq.toLowerCase()))).slice(0, 6)
+  function onType(v: string, caret: number) {
+    setText(v)
+    const m = /@([^\s@<>]{0,20})$/.exec(v.slice(0, caret))
+    setMq(m && !dm ? m[1] : null)
+  }
+  function chooseMention(m: api.Member) {
+    const el = taRef.current
+    const caret = el?.selectionStart ?? text.length
+    const before = text.slice(0, caret).replace(/@([^\s@<>]{0,20})$/, '')
+    const name = api.displayName(m)
+    picked.current[name] = m.id
+    const next = `${before}@${name} ${text.slice(caret)}`
+    setText(next)
+    setMq(null)
+    requestAnimationFrame(() => { el?.focus(); const pos = before.length + name.length + 2; el?.setSelectionRange(pos, pos) })
+  }
+  async function doSearch(e: React.FormEvent) {
+    e.preventDefault()
+    if (query.trim().length < 2) return
+    try {
+      const r = await api.searchServer(server.id, query.trim())
+      setResults({ list: r.results, total: r.total })
+      setError(null)
+    } catch (x) { setError(errMsg(x)) }
+  }
+  async function openPins() {
+    setPanel(panel === 'pins' ? null : 'pins')
+    if (panel !== 'pins') try { setPins(await api.listPins(channelId)) } catch (x) { setError(errMsg(x)) }
+  }
+  async function saveEdit() {
+    if (!editing) return
+    try {
+      const m = await api.editMessage(channelId, editing.id, editing.text)
+      setMessages((prev) => prev.map((x) => (x.id === m.id ? m : x)))
+      setEditing(null)
+      setError(null)
+    } catch (x) { setError(errMsg(x)) }
+  }
+
   async function run(fn: () => Promise<unknown>) {
     try {
       await fn()
@@ -165,7 +238,37 @@ export default function ChatView({
 
   return (
     <div className="chat-wrap">
-      <div className="chat-head"><Icon name={channel.readonly ? 'megaphone' : 'hash'} size={22} /><span>{channel.name}</span>{channel.topic && <span className="muted">| {channel.topic}</span>}{channel.slowmode > 0 && <span className="muted">· mode lent {channel.slowmode}s</span>}{channel.nsfw && <span className="pill">18+</span>}</div>
+      <div className="chat-head">
+        {dm ? <><Avatar url={dm.avatar_url} name={dm.username} size={24} status={dm.status} /><span>{api.displayName(dm)}</span></> : <><Icon name={channel.readonly ? 'megaphone' : 'hash'} size={22} /><span>{channel.name}</span>{channel.topic && <span className="muted">| {channel.topic}</span>}{channel.slowmode > 0 && <span className="muted">· mode lent {channel.slowmode}s</span>}{channel.nsfw && <span className="pill">18+</span>}</>}
+        <span style={{ flex: 1 }} />
+        {!dm && <button className={'iconbtn' + (panel === 'pins' ? ' sel' : '')} title="Messages épinglés" onClick={() => void openPins()}><Icon name="pin" size={20} /></button>}
+        {!dm && <button className={'iconbtn' + (panel === 'search' ? ' sel' : '')} title="Rechercher dans le serveur" onClick={() => setPanel(panel === 'search' ? null : 'search')}><Icon name="search" size={20} /></button>}
+      </div>
+      {panel === 'search' && (
+        <div className="sidepanel">
+          <form onSubmit={(e) => void doSearch(e)} className="row"><input autoFocus placeholder="Rechercher un mot ou un pseudo…" value={query} onChange={(e) => setQuery(e.target.value)} /><button className="small">OK</button></form>
+          {results && <div className="muted" style={{ margin: '8px 0' }}>{results.total} résultat{results.total > 1 ? 's' : ''}</div>}
+          {results?.list.map((r) => (
+            <button key={r.id} className="result" onClick={() => { setPanel(null); onJump?.(r.channelId) }}>
+              <span className="muted">#{r.channelName} · {r.author.username} · {fmt(r.created)}</span>
+              <span className="ellipsis" style={{ display: 'block' }}>{r.content}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {panel === 'pins' && (
+        <div className="sidepanel">
+          <b>Messages épinglés</b>
+          {pins.length === 0 && <div className="muted" style={{ marginTop: 8 }}>Aucun message épinglé.</div>}
+          {pins.map((r) => (
+            <div key={r.id} className="result" style={{ cursor: 'default' }}>
+              <span className="muted">{r.author.username} · {fmt(r.created)}</span>
+              <span style={{ display: 'block', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{r.content || (r.gif_url ? '[GIF]' : r.image_url ? '[image]' : '')}</span>
+              {perms.manage_messages && <button className="small ghost" onClick={() => void run(async () => { await api.togglePin(channelId, r.id); setPins((p) => p.filter((x) => x.id !== r.id)) })}>Désépingler</button>}
+            </div>
+          ))}
+        </div>
+      )}
       {server.needsAccept && (
         <div className="rules">
           {server.community.welcome && <p><b>{server.community.welcome}</b></p>}
@@ -183,8 +286,8 @@ export default function ChatView({
         )}
         {messages.length === 0 && (
           <div className="muted" style={{ padding: 20 }}>
-            <h2>Bienvenue dans #{channel.name} !</h2>
-            C&apos;est le début du salon. Écris le premier message.
+            <h2>{dm ? `Ta conversation avec ${api.displayName(dm)}` : `Bienvenue dans #${channel.name} !`}</h2>
+            {dm ? 'Dis bonjour !' : 'C\'est le début du salon. Écris le premier message.'}
           </div>
         )}
         {messages.map((m, i) => {
@@ -195,7 +298,13 @@ export default function ChatView({
           const nameCss = styleOf(m.author, m.author.role_color)
           const onlyEmoji = isOnlyEmoji(m.content, Boolean(m.image_url || m.gif_url))
           return (
-            <div key={m.id} className={'msg' + (active === m.id ? ' active' : '') + (m.system ? ' sys' : '')} onClick={() => setActive(active === m.id ? null : m.id)}>
+            <div key={m.id} className={'msg' + (active === m.id ? ' active' : '') + (m.system ? ' sys' : '') + (m.mentions?.includes(me.id) || m.mentions?.includes('everyone') ? ' mentioned' : '')} onClick={() => setActive(active === m.id ? null : m.id)}>
+              {m.reply && (
+                <div className="reply-ref">
+                  <Icon name="chevronr" size={12} />
+                  {m.reply.gone ? <i>Message d&apos;origine supprimé</i> : <><b>{m.reply.author_name}</b> <span className="ellipsis">{(m.reply.text ?? '').replace(/<@[\w-]+>/g, '@…')}</span></>}
+                </div>
+              )}
               {head && (
                 <div className="msg-head">
                   <Avatar url={m.author.avatar_url} name={m.author.username} size={36} frame={m.author.frame} />
@@ -205,7 +314,14 @@ export default function ChatView({
                 </div>
               )}
               <div className="msg-body">
-                {m.content && <div className={'msg-text' + (onlyEmoji ? ' jumbo' : '')}>{m.content}</div>}
+                {editing?.id === m.id ? (
+                  <div onClick={(e) => e.stopPropagation()}>
+                    <textarea autoFocus rows={2} value={editing.text} onChange={(e) => setEditing({ id: m.id, text: e.target.value })}
+                      onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void saveEdit() } else if (e.key === 'Escape') setEditing(null) }} />
+                    <div className="muted">Entrée pour enregistrer · Échap pour annuler</div>
+                  </div>
+                ) : m.content && <div className={'msg-text' + (onlyEmoji ? ' jumbo' : '')}>{renderText(m.content)}{m.edited && <span className="muted edited"> (modifié)</span>}</div>}
+                {m.pinned && <div className="muted" style={{ fontSize: 12 }}>épinglé</div>}
                 {m.gif_url && <img className="msg-gif" src={m.gif_url} alt="GIF" loading="lazy" />}
                 {m.clip_url && <video className="msg-clip" src={m.clip_url} controls preload="metadata" onClick={(e) => e.stopPropagation()} />}
                 {m.image_url && (
@@ -229,12 +345,15 @@ export default function ChatView({
                     ))}
                   </div>
                 )}
-                {(perms.add_reactions || canDelete) && (
+                {!m.system && (
                   <div className="hover-bar" onClick={(e) => e.stopPropagation()}>
                     {perms.add_reactions && api.REACTION_EMOJIS.slice(0, 3).map((emoji) => (
                       <button key={emoji} className="iconbtn" onClick={() => { setActive(null); void run(() => api.toggleReaction(channelId, m.id, emoji)) }}>{emoji}</button>
                     ))}
                     {perms.add_reactions && <button className="iconbtn" title="Ajouter une réaction" onClick={() => setReactFor(m.id)}><Icon name="smile" size={18} /></button>}
+                    {perms.send_messages && <button className="iconbtn" title="Répondre" onClick={() => { setReplyTo(m); setActive(null); taRef.current?.focus() }}><Icon name="reply" size={18} /></button>}
+                    {m.author.id === me.id && !m.clip_url && <button className="iconbtn" title="Modifier" onClick={() => { setEditing({ id: m.id, text: m.content }); setActive(null) }}><Icon name="edit" size={18} /></button>}
+                    {!dm && perms.manage_messages && <button className="iconbtn" title={m.pinned ? 'Désépingler' : 'Épingler'} onClick={() => { setActive(null); void run(() => api.togglePin(channelId, m.id)) }}><Icon name="pin" size={18} /></button>}
                     {canDelete && <button className="iconbtn" title="Supprimer" onClick={() => { setActive(null); void run(() => api.deleteMessage(channelId, m.id)) }}><Icon name="trash" size={18} /></button>}
                   </div>
                 )}
@@ -259,6 +378,13 @@ export default function ChatView({
       {!perms.send_messages || (channel.readonly && !perms.manage_messages) ? (
         <div className="composer muted">🔒 {channel.readonly ? 'Ce salon est en lecture seule.' : "Tu n'as pas la permission d'écrire ici."}</div>
       ) : (
+      <>
+      {replyTo && (
+        <div className="replybar">
+          <span className="ellipsis">Réponse à <b>{replyTo.author.username}</b> : {(replyTo.content || '[pièce jointe]').replace(/<@[\w-]+>/g, '@…')}</span>
+          <button type="button" className="iconbtn" onClick={() => setReplyTo(null)}><Icon name="x" size={16} /></button>
+        </div>
+      )}
       <form className="composer" onSubmit={(e) => { e.preventDefault(); void send() }}>
         {perms.attach_files && (
           <label className="attach-btn" title="Joindre une image">
@@ -271,10 +397,12 @@ export default function ChatView({
           rows={1}
           value={text}
           maxLength={server.settings?.maxMessageLength ?? 2000}
-          placeholder={`Envoyer un message dans #${channel.name}`}
-          onChange={(e) => setText(e.target.value)}
+          placeholder={dm ? `Écrire à ${dm.username}` : `Envoyer un message dans #${channel.name}`}
+          onChange={(e) => onType(e.target.value, e.target.selectionStart ?? e.target.value.length)}
           onKeyDown={(e) => {
+            if (e.key === 'Tab' && candidates.length) { e.preventDefault(); chooseMention(candidates[0]); return }
             if (e.key === 'Enter' && !e.shiftKey) {
+              if (candidates.length) { e.preventDefault(); chooseMention(candidates[0]); return }
               e.preventDefault()
               void send()
             }
@@ -282,6 +410,15 @@ export default function ChatView({
         />
         <button type="button" className="iconbtn" title="Emojis et GIFs" onClick={() => setPicker((x) => !x)}><Icon name="smile" size={24} /></button>
         <button className="iconbtn" title="Envoyer" disabled={sending || (!text.trim() && !image)}><Icon name="send" size={22} /></button>
+        {candidates.length > 0 && (
+          <div className="mention-list">
+            {candidates.map((m) => (
+              <button type="button" key={m.id} onMouseDown={(e) => { e.preventDefault(); chooseMention(m) }}>
+                <Avatar url={m.avatar_url} name={m.username} size={22} /> <span className="ellipsis">{api.displayName(m)}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {picker && (
           <EmojiPicker
             allowGif={server.settings?.allowGifs !== false}
@@ -291,6 +428,7 @@ export default function ChatView({
           />
         )}
       </form>
+      </>
       )}
     </div>
   )

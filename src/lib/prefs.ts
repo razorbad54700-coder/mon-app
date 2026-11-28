@@ -7,6 +7,7 @@ export type Prefs = {
   fontSize: number
   reduceMotion: boolean
   messageSound: boolean
+  notify: boolean
   micId: string
   camId: string
   noiseSuppression: boolean
@@ -31,6 +32,7 @@ export const defaults: Prefs = {
   fontSize: 16,
   reduceMotion: false,
   messageSound: true,
+  notify: true,
   micId: '',
   camId: '',
   noiseSuppression: true,

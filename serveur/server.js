@@ -62,6 +62,7 @@ function saveNow() {
   writeAtomic(DATA_FILE, db)
   writeAtomic(MSG_FILE, msgs)
 }
+db.dms ??= {}
 function save() {
   if (saveTimer) return
   saveTimer = setTimeout(() => {
@@ -481,7 +482,18 @@ function msgView(m, s) {
     gif_url: m.gif || null,
     system: Boolean(m.system),
     created: m.created, reactions: m.reactions,
+    edited: m.edited || null,
+    pinned: Boolean(m.pinned),
+    mentions: m.mentions || [],
+    reply: replyView(m),
   }
+}
+function replyView(m) {
+  if (!m.reply) return null
+  const r = (msgs[m.channelId] || []).find((x) => x.id === m.reply)
+  if (!r) return { id: m.reply, gone: true }
+  const u = db.users[r.author]
+  return { id: r.id, author_id: r.author, author_name: u ? u.username : 'Ancien membre', text: (r.content || (r.image ? '[image]' : r.gif ? '[GIF]' : r.clip ? '[clip]' : '')).slice(0, 100) }
 }
 function removeMessageFiles(m) {
   removeFile(IMG_DIR, m.image)
@@ -497,7 +509,7 @@ function purgeChannel(cid) {
 }
 function pushMessage(s, cid, user, content, files) {
   const list = (msgs[cid] = msgs[cid] || [])
-  const msg = { id: uid(), channelId: cid, author: user.id, content, image: files.image || null, clip: files.clip || null, gif: files.gif || null, system: Boolean(files.system), created: Date.now(), reactions: {} }
+  const msg = { id: uid(), channelId: cid, author: user.id, content, image: files.image || null, clip: files.clip || null, gif: files.gif || null, system: Boolean(files.system), created: Date.now(), reactions: {}, reply: files.reply || null, mentions: files.mentions || [] }
   list.push(msg)
   if (files.system) {
     /* message automatique : pas de pièces */
@@ -510,7 +522,27 @@ function pushMessage(s, cid, user, content, files) {
   saveMsgs()
   const view = msgView(msg, s)
   broadcast(s, 'message', view)
+  if (msg.mentions.length) {
+    const targets = msg.mentions.includes('everyone') ? Object.keys(s.members) : msg.mentions
+    const ch = s.channels.find((c) => c.id === cid)
+    for (const c of clients) {
+      if (c.userId !== user.id && targets.includes(c.userId) && s.members[c.userId] && (!ch || canSee(s, c.userId, ch)))
+        push(c, 'mention', { channelId: cid, serverId: s.id, serverName: s.name, channelName: ch?.name || '', by: user.username, text: content.slice(0, 120), id: msg.id })
+    }
+  }
   return view
+}
+// <@id> dans le texte = mention ; @everyone réservé aux modérateurs
+function extractMentions(s, user, content) {
+  const out = new Set()
+  for (const m of content.matchAll(/<@([\w-]{8,40})>/g)) if (s.members[m[1]] && m[1] !== user.id) out.add(m[1])
+  if (/@everyone\b/.test(content) && has(s, user.id, 'manage_messages')) out.add('everyone')
+  return [...out].slice(0, 20)
+}
+const checkReply = (cid, rid) => {
+  if (!rid) return null
+  if (typeof rid !== 'string' || !(msgs[cid] || []).some((x) => x.id === rid)) throw bad('Le message auquel tu réponds est introuvable.')
+  return rid
 }
 
 const sendTimes = new Map()
@@ -818,7 +850,7 @@ async function route(req, res) {
   let m
 
   // ===== Public =====
-  if (p === '/api/ping' && method === 'GET') return send(res, 200, { ok: true, app: 'MonApp', version: 7, signupCode: Boolean(config.codeInscription), google: Boolean(config.googleClientId) })
+  if (p === '/api/ping' && method === 'GET') return send(res, 200, { ok: true, app: 'MonApp', version: 8, signupCode: Boolean(config.codeInscription), google: Boolean(config.googleClientId) })
 
   if ((m = /^\/api\/avatar\/([\w-]+)$/.exec(p)) && method === 'GET') return serveDataUrl(res, db.users[m[1]]?.avatar)
   if ((m = /^\/api\/banner\/([\w-]+)$/.exec(p)) && method === 'GET') return serveDataUrl(res, db.users[m[1]]?.banner)
@@ -1708,7 +1740,8 @@ async function route(req, res) {
       if (!content && !b.image && !gif) throw bad('Message vide.')
       checkCanPost(s, user, channel, b.image ? 'attach_files' : null, content, Boolean(gif))
       const image = b.image ? saveImage(String(b.image)) : null
-      return send(res, 201, { message: pushMessage(s, cid, user, content, { image, gif }) })
+      const reply = checkReply(cid, b.reply)
+      return send(res, 201, { message: pushMessage(s, cid, user, content, { image, gif, reply, mentions: extractMentions(s, user, content) }) })
     }
   }
 
@@ -1726,6 +1759,262 @@ async function route(req, res) {
     fs.writeFileSync(path.join(CLIP_DIR, file), buf)
     const caption = freeText(decodeURIComponent(url.searchParams.get('caption') || ''), 200, 'Légende').replace(/\n/g, ' ')
     return send(res, 201, { message: pushMessage(s, m[1], user, caption, { clip: file }) })
+  }
+
+  if ((m = /^\/api\/channels\/([\w-]+)\/messages\/([\w-]+)$/.exec(p)) && method === 'PATCH') {
+    const s = findChannelServer(user, m[1])
+    requireAccepted(s, user)
+    const msg = (msgs[m[1]] || []).find((x) => x.id === m[2])
+    if (!msg) throw new HttpError(404, 'Message introuvable.')
+    if (msg.author !== user.id || msg.system) throw forbidden('Tu ne peux modifier que tes propres messages.')
+    const b = await readBody(req)
+    const content = typeof b.content === 'string' ? b.content.trim() : ''
+    if (!content && !msg.image && !msg.gif && !msg.clip) throw bad('Message vide.')
+    const st = s.settings
+    if (cpLen(content) > st.maxMessageLength) throw bad(`Message trop long (${st.maxMessageLength} max).`)
+    if (!has(s, user.id, 'manage_messages')) {
+      if (st.bannedWords.some((w) => content.toLowerCase().includes(w))) throw bad('Ton message contient un mot interdit sur ce serveur.')
+      if (st.blockLinks && /https?:\/\/|www\./i.test(content)) throw bad('Les liens sont interdits sur ce serveur.')
+    }
+    msg.content = content
+    msg.mentions = extractMentions(s, user, content)
+    msg.edited = Date.now()
+    saveMsgs()
+    const view = msgView(msg, s)
+    broadcast(s, 'message_edited', view)
+    return send(res, 200, { message: view })
+  }
+
+  if ((m = /^\/api\/channels\/([\w-]+)\/pins$/.exec(p)) && method === 'GET') {
+    const s = findChannelServer(user, m[1])
+    requireAccepted(s, user)
+    return send(res, 200, { messages: (msgs[m[1]] || []).filter((x) => x.pinned).map((x) => msgView(x, s)) })
+  }
+
+  if ((m = /^\/api\/channels\/([\w-]+)\/messages\/([\w-]+)\/pin$/.exec(p)) && method === 'PUT') {
+    const s = findChannelServer(user, m[1])
+    need(s, user, 'manage_messages')
+    const list = msgs[m[1]] || []
+    const msg = list.find((x) => x.id === m[2])
+    if (!msg) throw new HttpError(404, 'Message introuvable.')
+    if (!msg.pinned && list.filter((x) => x.pinned).length >= 50) throw bad('50 messages épinglés maximum par salon.')
+    msg.pinned = !msg.pinned
+    saveMsgs()
+    audit(s, user.id, `${user.username} a ${msg.pinned ? 'épinglé' : 'désépinglé'} un message`)
+    broadcast(s, 'message_edited', msgView(msg, s))
+    return send(res, 200, { pinned: msg.pinned })
+  }
+
+  if ((m = /^\/api\/servers\/([\w-]+)\/search$/.exec(p)) && method === 'GET') {
+    const s = serverFor(user, m[1])
+    requireAccepted(s, user)
+    const q = String(url.searchParams.get('q') || '').trim().toLowerCase().slice(0, 100)
+    if (q.length < 2) throw bad('Tape au moins 2 caractères.')
+    const only = url.searchParams.get('channel')
+    const found = []
+    for (const ch of s.channels) {
+      if (ch.type !== 'text' || !canSee(s, user.id, ch) || (only && only !== ch.id)) continue
+      for (const x of msgs[ch.id] || []) {
+        const a = db.users[x.author]
+        if (!x.system && ((x.content || '').toLowerCase().includes(q) || (a && a.username.toLowerCase().includes(q) && x.content)))
+          found.push({ ...msgView(x, s), channelName: ch.name })
+      }
+    }
+    found.sort((a, b) => b.created - a.created)
+    return send(res, 200, { results: found.slice(0, 50), total: found.length })
+  }
+
+  // ===== Amis, blocages, messages privés =====
+  const rel = (u) => (u.rel ??= {})
+  const social = (...ids) => { for (const c of clients) if (ids.includes(c.userId)) push(c, 'social', {}) }
+  const findByName = (n) => { const k = nameKey(String(n || '').trim()); return Object.values(db.users).find((u) => nameKey(u.username) === k) }
+  const shareServer = (a, b) => Object.values(db.servers).some((sv) => sv.members[a] && sv.members[b])
+
+  if (p === '/api/friends' && method === 'GET') {
+    const out = { friends: [], incoming: [], outgoing: [], blocked: [] }
+    for (const [id, st] of Object.entries(rel(user))) {
+      const o = db.users[id]
+      if (!o) continue
+      const v = pub(o, false)
+      if (st === 'friend') out.friends.push(v)
+      else if (st === 'in') out.incoming.push(v)
+      else if (st === 'out') out.outgoing.push(v)
+      else if (st === 'blocked') out.blocked.push(v)
+    }
+    return send(res, 200, out)
+  }
+  if (p === '/api/friends' && method === 'POST') {
+    const b = await readBody(req)
+    const o = b.userId ? db.users[b.userId] : findByName(b.username)
+    if (!o) throw new HttpError(404, "Personne ne s'appelle comme ça.")
+    if (o.id === user.id) throw bad("Tu ne peux pas t'ajouter toi-même.")
+    const mine = rel(user), theirs = rel(o)
+    if (mine[o.id] === 'blocked') throw bad('Tu as bloqué cette personne : débloque-la d\'abord.')
+    if (theirs[user.id] === 'blocked') throw bad("Impossible d'envoyer la demande à cette personne.")
+    if (mine[o.id] === 'friend') throw bad('Vous êtes déjà amis.')
+    if (mine[o.id] === 'out') throw bad('Demande déjà envoyée.')
+    if (mine[o.id] === 'in') { mine[o.id] = 'friend'; theirs[user.id] = 'friend' }
+    else { mine[o.id] = 'out'; theirs[user.id] = 'in' }
+    save()
+    social(user.id, o.id)
+    for (const c of clients) if (c.userId === o.id && mine[o.id] === 'out') push(c, 'notice', { text: `${user.username} t'a envoyé une demande d'ami.` })
+    return send(res, 200, { state: mine[o.id] })
+  }
+  if ((m = /^\/api\/friends\/([\w-]+)$/.exec(p))) {
+    const o = db.users[m[1]]
+    if (!o) throw new HttpError(404, 'Personne introuvable.')
+    const mine = rel(user), theirs = rel(o)
+    if (method === 'POST') { // accepter
+      if (mine[o.id] !== 'in') throw bad("Pas de demande de cette personne.")
+      mine[o.id] = 'friend'; theirs[user.id] = 'friend'
+    } else if (method === 'DELETE') { // retirer / refuser / annuler
+      if (mine[o.id] === 'blocked') throw bad('Utilise « Débloquer ».')
+      delete mine[o.id]
+      if (theirs[user.id] !== 'blocked') delete theirs[user.id]
+    } else throw new HttpError(404, 'Route inconnue.')
+    save()
+    social(user.id, o.id)
+    return send(res, 200, { ok: true })
+  }
+  if ((m = /^\/api\/blocks\/([\w-]+)$/.exec(p))) {
+    const o = db.users[m[1]]
+    if (!o || o.id === user.id) throw new HttpError(404, 'Personne introuvable.')
+    const mine = rel(user), theirs = rel(o)
+    if (method === 'POST') {
+      mine[o.id] = 'blocked'
+      if (theirs[user.id] !== 'blocked') delete theirs[user.id]
+    } else if (method === 'DELETE') {
+      if (mine[o.id] === 'blocked') delete mine[o.id]
+    } else throw new HttpError(404, 'Route inconnue.')
+    save()
+    social(user.id)
+    return send(res, 200, { ok: true })
+  }
+
+  const dmView = (d) => {
+    const oid = d.users.find((x) => x !== user.id)
+    const o = db.users[oid]
+    const list = msgs[d.id] || []
+    const last = list[list.length - 1]
+    const readAt = (user.dmRead || {})[d.id] || 0
+    return {
+      id: d.id, peer: o ? pub(o, false) : { id: oid, username: 'Ancien membre', avatar_url: null, status: 'offline' },
+      last: last ? { text: (last.content || (last.image ? '[image]' : last.gif ? '[GIF]' : '')).slice(0, 60), created: last.created, mine: last.author === user.id } : null,
+      unread: list.filter((x) => x.author !== user.id && x.created > readAt).length,
+      updated: last ? last.created : d.created,
+    }
+  }
+  const dmOf = (id) => {
+    const d = db.dms[id]
+    if (!d || !d.users.includes(user.id)) throw new HttpError(404, 'Conversation introuvable.')
+    return d
+  }
+  const dmCtx = { id: null, members: {}, roles: [], owner: null }
+  const dmSend = (d, event, data) => { for (const c of clients) if (d.users.includes(c.userId)) push(c, event, data) }
+
+  if (p === '/api/dms' && method === 'GET') {
+    const list = Object.values(db.dms).filter((d) => d.users.includes(user.id)).map(dmView).sort((a, b) => b.updated - a.updated)
+    return send(res, 200, { dms: list })
+  }
+  if (p === '/api/dms' && method === 'POST') {
+    const b = await readBody(req)
+    const o = db.users[b.userId]
+    if (!o || o.id === user.id) throw new HttpError(404, 'Personne introuvable.')
+    if (rel(user)[o.id] === 'blocked') throw bad('Tu as bloqué cette personne.')
+    if (rel(o)[user.id] === 'blocked') throw forbidden("Cette personne n'accepte pas tes messages.")
+    let d = Object.values(db.dms).find((x) => x.users.includes(user.id) && x.users.includes(o.id))
+    if (!d) {
+      if (rel(user)[o.id] !== 'friend' && !shareServer(user.id, o.id)) throw forbidden('Tu dois être ami avec cette personne ou partager un serveur.')
+      d = { id: 'dm' + uid(), users: [user.id, o.id], created: Date.now() }
+      db.dms[d.id] = d
+      save()
+      social(user.id, o.id)
+    }
+    return send(res, 200, { dm: dmView(d) })
+  }
+  if ((m = /^\/api\/dms\/([\w-]+)\/read$/.exec(p)) && method === 'POST') {
+    const d = dmOf(m[1])
+    ;(user.dmRead ??= {})[d.id] = Date.now()
+    save()
+    return send(res, 200, { ok: true })
+  }
+  if ((m = /^\/api\/dms\/([\w-]+)\/messages$/.exec(p))) {
+    const d = dmOf(m[1])
+    if (method === 'GET') {
+      const list = msgs[d.id] || []
+      let end = list.length
+      const before = url.searchParams.get('before')
+      if (before) { const i = list.findIndex((x) => x.id === before); if (i >= 0) end = i }
+      const start = Math.max(0, end - 50)
+      return send(res, 200, { messages: list.slice(start, end).map((x) => msgView(x, dmCtx)), hasMore: start > 0 })
+    }
+    if (method === 'POST') {
+      const oid = d.users.find((x) => x !== user.id)
+      if (rel(user)[oid] === 'blocked') throw forbidden('Tu as bloqué cette personne.')
+      if (rel(db.users[oid] || {})[user.id] === 'blocked') throw forbidden("Cette personne n'accepte pas tes messages.")
+      const b = await readBody(req, 1200 * 1024)
+      const content = typeof b.content === 'string' ? b.content.trim() : ''
+      const gif = typeof b.gif === 'string' && b.gif ? b.gif : null
+      if (gif && !GIF_RE.test(gif)) throw bad('GIF non valide.')
+      if (!content && !b.image && !gif) throw bad('Message vide.')
+      if (cpLen(content) > 2000) throw bad('Message trop long (2000 max).')
+      sendLimit(user.id, 6)
+      const image = b.image ? saveImage(String(b.image)) : null
+      const reply = checkReply(d.id, b.reply)
+      const list = (msgs[d.id] = msgs[d.id] || [])
+      const msg = { id: uid(), channelId: d.id, author: user.id, content, image, clip: null, gif, system: false, created: Date.now(), reactions: {}, reply, mentions: [] }
+      list.push(msg)
+      while (list.length > MAX_PER_CHANNEL) removeMessageFiles(list.shift())
+      saveMsgs()
+      const view = msgView(msg, dmCtx)
+      dmSend(d, 'message', view)
+      for (const c of clients) if (c.userId === oid) push(c, 'mention', { dm: true, channelId: d.id, by: user.username, text: content.slice(0, 120) || '[pièce jointe]', id: msg.id })
+      return send(res, 201, { message: view })
+    }
+  }
+  if ((m = /^\/api\/dms\/([\w-]+)\/messages\/([\w-]+)$/.exec(p))) {
+    const d = dmOf(m[1])
+    const list = msgs[d.id] || []
+    const i = list.findIndex((x) => x.id === m[2])
+    if (i < 0) throw new HttpError(404, 'Message introuvable.')
+    const msg = list[i]
+    if (msg.author !== user.id) throw forbidden('Tu ne peux toucher qu\'à tes propres messages.')
+    if (method === 'DELETE') {
+      list.splice(i, 1)
+      removeMessageFiles(msg)
+      saveMsgs()
+      dmSend(d, 'message_deleted', { channelId: d.id, id: msg.id })
+      return send(res, 200, { ok: true })
+    }
+    if (method === 'PATCH') {
+      const b = await readBody(req)
+      const content = typeof b.content === 'string' ? b.content.trim() : ''
+      if (!content && !msg.image && !msg.gif) throw bad('Message vide.')
+      if (cpLen(content) > 2000) throw bad('Message trop long (2000 max).')
+      msg.content = content
+      msg.edited = Date.now()
+      saveMsgs()
+      const view = msgView(msg, dmCtx)
+      dmSend(d, 'message_edited', view)
+      return send(res, 200, { message: view })
+    }
+  }
+  if ((m = /^\/api\/dms\/([\w-]+)\/messages\/([\w-]+)\/reactions$/.exec(p)) && method === 'PUT') {
+    const d = dmOf(m[1])
+    const b = await readBody(req)
+    if (typeof b.emoji !== 'string' || b.emoji.length > 40 || !EMOJI_RE.test(b.emoji)) throw bad('Emoji non valide.')
+    const msg = (msgs[d.id] || []).find((x) => x.id === m[2])
+    if (!msg) throw new HttpError(404, 'Message introuvable.')
+    if (!msg.reactions[b.emoji] && Object.keys(msg.reactions).length >= 20) throw bad('20 réactions différentes maximum.')
+    const users = msg.reactions[b.emoji] || []
+    const i = users.indexOf(user.id)
+    if (i >= 0) users.splice(i, 1)
+    else users.push(user.id)
+    if (users.length) msg.reactions[b.emoji] = users
+    else delete msg.reactions[b.emoji]
+    saveMsgs()
+    dmSend(d, 'reaction', { channelId: d.id, id: msg.id, reactions: msg.reactions })
+    return send(res, 200, { ok: true })
   }
 
   if ((m = /^\/api\/channels\/([\w-]+)\/messages\/([\w-]+)$/.exec(p)) && method === 'DELETE') {

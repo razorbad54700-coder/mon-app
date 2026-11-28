@@ -299,3 +299,32 @@ html[data-motion="reduced"] *, html[data-motion="reduced"] *::before { transitio
 .audit div { background: var(--panel2); padding: 6px 10px; border-radius: 4px; }
 .chan-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; background: var(--panel2); border-radius: 6px; padding: 8px 10px; margin-bottom: 6px; align-items: center; }
 .pill { display: inline-block; background: #4e5058; border-radius: 10px; padding: 0 8px; margin: 2px 4px 2px 0; font-size: 12px; }
+
+/* Phase 8 */
+.mention { background: #5865f24d; color: #c9cdfb; border-radius: 3px; padding: 0 2px; font-weight: 500; }
+.mention.me { background: #faa81a33; color: #ffd9a0; }
+.msg.mentioned { background: #faa81a14; box-shadow: inset 2px 0 0 #faa81a; }
+.reply-ref { display: flex; align-items: center; gap: 6px; margin: 6px 0 -6px 18px; font-size: 13px; color: var(--muted); min-width: 0; }
+.edited { font-size: 11px; }
+.replybar { margin: 0 16px; padding: 6px 12px; background: #2b2d31; border-radius: 8px 8px 0 0; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.replybar + .composer { margin-top: 0; border-radius: 0 0 8px 8px; }
+.mention-list { position: absolute; left: 8px; bottom: calc(100% + 6px); width: 260px; background: #2b2d31; border-radius: 8px; box-shadow: 0 8px 24px #000a; padding: 4px; z-index: 60; }
+.mention-list button { width: 100%; display: flex; align-items: center; gap: 8px; background: none; color: var(--text2); text-align: left; padding: 6px 8px; font-weight: 500; }
+.mention-list button:hover:not(:disabled) { background: var(--accent); color: #fff; filter: none; }
+.sidepanel { position: absolute; z-index: 25; top: 48px; right: 0; width: min(360px, 100%); max-height: calc(100% - 48px); overflow-y: auto; background: #2b2d31; padding: 12px; box-shadow: -4px 4px 16px #0008; border-radius: 0 0 0 8px; }
+.result { display: block; width: 100%; text-align: left; background: #232428; color: var(--text2); border-radius: 6px; padding: 8px 10px; margin-top: 6px; font-weight: 400; font-size: 14px; }
+button.result:hover:not(:disabled) { background: #35373c; filter: none; }
+button.iconbtn.sel { color: #fff; background: #ffffff1f; }
+.msg textarea { background: #383a40; }
+
+/* Accueil : amis et messages privés */
+.dm-item { display: flex; align-items: center; gap: 10px; width: 100%; background: none; color: var(--muted); text-align: left; padding: 6px 8px; border-radius: 4px; font-weight: 500; }
+.dm-item:hover:not(:disabled) { background: var(--hover); color: var(--text2); filter: none; }
+.dm-item.active { background: #404249; color: #fff; }
+.dm-item .sub { font-size: 12px; color: var(--muted); }
+.friends { padding: 16px 20px; overflow-y: auto; flex: 1; }
+.friend-row { display: flex; align-items: center; gap: 12px; padding: 10px 8px; border-top: 1px solid var(--line); }
+.friend-row:hover { background: #35373c; border-radius: 6px; }
+.friend-row .grow { min-width: 0; }
+.friend-row .acts { display: flex; gap: 6px; }
+.dotbadge { width: 8px; height: 8px; border-radius: 50%; background: #fff; flex: none; }

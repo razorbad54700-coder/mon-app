@@ -7,8 +7,9 @@ import { BADGE_EMOJI } from '../lib/cosmetics'
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : 'Erreur')
 
 export default function MemberCard({
-  server, member, meId, onChanged, onClose,
+  server, member, meId, onChanged, onClose, onOpenDm,
 }: {
+  onOpenDm?: (userId: string) => void
   server: api.ServerInfo
   member: api.Member
   meId: string
@@ -103,6 +104,9 @@ export default function MemberCard({
         )}
 
         <div className="row" style={{ marginTop: 14, flexWrap: 'wrap' }}>
+          {!mine && onOpenDm && <button className="small" onClick={() => onOpenDm(member.id)}>Message privé</button>}
+          {!mine && <button className="small ghost" onClick={() => void run(async () => { const r = await api.addFriendById(member.id); setErr(r.state === 'friend' ? null : 'Demande d\'ami envoyée ✅') })}>Ajouter en ami</button>}
+          {!mine && <button className="small danger" onClick={() => { if (confirm(`Bloquer ${member.username} ?`)) void run(async () => { await api.blockUser(member.id); onClose() }) }}>Bloquer</button>}
           {!mine && p.kick_members && above && (
             <button className="small danger" onClick={() => { if (confirm(`Exclure ${member.username} ?`)) void run(async () => { await api.kickMember(server.id, member.id); onClose() }) }}>Exclure</button>
           )}

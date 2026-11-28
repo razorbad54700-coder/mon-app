@@ -8,6 +8,8 @@ import ChatView from '../components/ChatView'
 import VoiceRoom from '../components/VoiceRoom'
 import ServerSettings from '../components/ServerSettings'
 import MemberCard from '../components/MemberCard'
+import FriendsPage from '../components/FriendsPage'
+import { getPrefs } from '../lib/prefs'
 import { playMessageSound } from '../lib/sounds'
 import { subscribe } from '../lib/events'
 import { leaveVoice, toggleDeafen, toggleMute, useVoice } from '../lib/voice'
@@ -34,6 +36,10 @@ export default function Home() {
   const [unread, setUnread] = useState<Record<string, number>>({})
   const [openMember, setOpenMember] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const [dms, setDms] = useState<api.DmInfo[]>([])
+  const [dmId, setDmId] = useState<string | null>(null)
+  const [pings, setPings] = useState<Record<string, number>>({})
+  const [pending, setPending] = useState(0)
   const [menu, setMenu] = useState(false)
   const [pop, setPop] = useState(false)
   const [closed, setClosed] = useState<Record<string, boolean>>({})
@@ -43,8 +49,42 @@ export default function Home() {
   const serverId = server?.id ?? null
   const perms = server?.perms ?? {}
   const canSettings = Boolean(perms.manage_server || perms.manage_roles || perms.manage_channels || perms.manage_soundboard || perms.ban_members)
-  const open = useRef({ channel: channel?.id, status: profile?.status, me: profile?.id })
-  open.current = { channel: channel?.id, status: profile?.status, me: profile?.id }
+  const homeMode = !server
+  const activeDm = dms.find((d) => d.id === dmId) ?? null
+  const open = useRef({ channel: homeMode ? dmId ?? undefined : channel?.id, status: profile?.status, me: profile?.id })
+  open.current = { channel: homeMode ? dmId ?? undefined : channel?.id, status: profile?.status, me: profile?.id }
+
+  const refreshDms = useCallback(async () => {
+    try {
+      setDms(await api.listDms())
+      const f = await api.getFriends()
+      setPending(f.incoming.length)
+    } catch { /* hors ligne : on réessaiera */ }
+  }, [])
+  const clearChan = (id: string) => {
+    setUnread((u) => ({ ...u, [id]: 0 }))
+    setPings((u) => ({ ...u, [id]: 0 }))
+  }
+  // Un faux « serveur » pour réutiliser l'écran de chat dans les messages privés
+  const dmServer: api.ServerInfo = {
+    id: 'dm', name: 'Messages privés', description: '', icon_url: null, isOwner: false, invite: null, channels: [], roles: [], myRoles: [], nick: null,
+    needsAccept: false, community: { enabled: false, rules: '', welcome: '', requireAccept: false, public: false }, memberCount: 2, voice: {}, sounds: [],
+    perms: { send_messages: true, attach_files: true, add_reactions: true },
+    settings: { maxMessageLength: 2000, allowGifs: true },
+  }
+  const dmMembers = (activeDm && profile ? [profile, activeDm.peer] : []).map((u) => ({ ...u, roles: [], nick: null, joined: 0, isOwner: false })) as api.Member[]
+  function notify(title: string, body: string) {
+    if (!getPrefs().notify || typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+    try { new Notification(title, { body, silent: true }) } catch { /* ignoré */ }
+  }
+  async function openDmWith(userId: string) {
+    try {
+      const d = await api.openDm(userId)
+      await refreshDms()
+      setSelId('__home'); setDmId(d.id); setView('main'); setOpenMember(null)
+      void api.markDmRead(d.id)
+    } catch (e) { setError(errMsg(e)) }
+  }
 
   const refreshServers = useCallback(async () => {
     try {
@@ -69,10 +109,16 @@ export default function Home() {
     const t = setInterval(() => void refreshServers(), 8000)
     return () => clearInterval(t)
   }, [refreshServers])
+  useEffect(() => {
+    void refreshDms()
+    const t = setInterval(() => void refreshDms(), 20000)
+    if (typeof Notification !== 'undefined' && Notification.permission === 'default' && getPrefs().notify) void Notification.requestPermission()
+    return () => clearInterval(t)
+  }, [refreshDms])
 
   // Mises à jour instantanées envoyées par le serveur
-  const latest = useRef({ refreshServers, refreshMembers })
-  latest.current = { refreshServers, refreshMembers }
+  const latest = useRef({ refreshServers, refreshMembers, refreshDms })
+  latest.current = { refreshServers, refreshMembers, refreshDms }
   useEffect(() => {
     return subscribe((type, data) => {
       if (type === 'refresh') {
@@ -83,6 +129,20 @@ export default function Home() {
       } else if (type === 'notice') {
         setToast(data.text)
         setTimeout(() => setToast(null), 6000)
+      } else if (type === 'social') {
+        void latest.current.refreshDms()
+      } else if (type === 'mention') {
+        const cur = open.current
+        const here = data.channelId === cur.channel && !document.hidden
+        if (here) return
+        if (!data.dm) setPings((u) => ({ ...u, [data.channelId]: (u[data.channelId] ?? 0) + 1 }))
+        if (cur.status !== 'dnd') notify(data.dm ? `Message de ${data.by}` : `${data.by} dans #${data.channelName} (${data.serverName})`, data.text)
+      } else if (type === 'message' && typeof data.channelId === 'string' && data.channelId.startsWith('dm')) {
+        const cur = open.current
+        void latest.current.refreshDms()
+        if (data.author?.id === cur.me) return
+        if (data.channelId === cur.channel && !document.hidden) void api.markDmRead(data.channelId)
+        else if (cur.status !== 'dnd') playMessageSound()
       } else if (type === 'message') {
         const cur = open.current
         if (data.author?.id === cur.me) return
@@ -156,8 +216,9 @@ export default function Home() {
     <div className="app3" data-view={view}>
       {/* Colonne des serveurs */}
       <nav className="rail">
-        <button className={'rail-btn' + (!server ? ' active' : '')} title="Accueil" onClick={() => { setSelId('__home'); setView('channels'); setOpenMember(null) }}>
+        <button className={'rail-btn' + (!server ? ' active' : '')} title="Accueil" onClick={() => { setSelId('__home'); setView('channels'); setOpenMember(null); void refreshDms() }}>
           <Icon name="home" size={24} />
+          {pending + dms.reduce((a, d) => a + d.unread, 0) > 0 && <span className="badge">{pending + dms.reduce((a, d) => a + d.unread, 0)}</span>}
         </button>
         <div className="rail-sep" />
         {servers.map((s) => (
@@ -223,10 +284,10 @@ export default function Home() {
                     {g.list.filter((c) => !closed[g.name] || c.id === channel?.id).map((c) => (
                       <div key={c.id}>
                         <div className={'channel' + (c.id === channel?.id ? ' active' : '')}>
-                          <button className={'chan-name' + (unread[c.id] > 0 && c.id !== channel?.id ? ' unread' : '')} onClick={() => { setChanId(c.id); setView('main'); setUnread((u) => ({ ...u, [c.id]: 0 })) }}>
+                          <button className={'chan-name' + (unread[c.id] > 0 && c.id !== channel?.id ? ' unread' : '')} onClick={() => { setChanId(c.id); setView('main'); clearChan(c.id) }}>
                             <Icon name={c.type === 'voice' ? 'speaker' : c.readonly ? 'megaphone' : (c.roles?.length ? 'lock' : 'hash')} size={18} />
                             <span className="ellipsis" style={{ flex: 1 }}>{c.name}</span>
-                            {unread[c.id] > 0 && c.id !== channel?.id && <span className="badge">{unread[c.id]}</span>}
+                            {pings[c.id] > 0 && c.id !== channel?.id ? <span className="badge">@{pings[c.id]}</span> : unread[c.id] > 0 && c.id !== channel?.id && <span className="dotbadge" />}
                           </button>
                         </div>
                         {c.type === 'voice' &&
@@ -249,14 +310,28 @@ export default function Home() {
             </div>
           </>
         ) : (
-          <div className="panel-scroll">
-            <div className="empty">
-              <h2>Bienvenue</h2>
-              <p className="muted">Crée ton premier serveur ou rejoins celui d&apos;un ami avec son code d&apos;invitation.</p>
-              <button onClick={() => setModal(true)}>Créer / rejoindre</button>
+          <>
+            <div className="panel-head" style={{ cursor: 'default' }}><span>Accueil</span></div>
+            <div className="panel-scroll">
+              <button className={'dm-item' + (!dmId ? ' active' : '')} onClick={() => { setDmId(null); setView('main') }}>
+                <Icon name="users" size={22} /> <span style={{ flex: 1 }}>Amis</span>{pending > 0 && <span className="badge">{pending}</span>}
+              </button>
+              <button className="dm-item" onClick={() => setModal(true)}><Icon name="plus" size={22} /> Créer / rejoindre un serveur</button>
+              <Link to="/boutique"><button className="dm-item" style={{ width: '100%' }}><Icon name="coin" size={22} /> Boutique</button></Link>
+              <div className="section-title"><span>Messages privés</span></div>
+              {dms.length === 0 && <div className="muted panel-desc">Clique sur un ami (ou un membre d&apos;un serveur) pour lui écrire.</div>}
+              {dms.map((d) => (
+                <button key={d.id} className={'dm-item' + (d.id === dmId ? ' active' : '')} onClick={() => { setDmId(d.id); setView('main'); void api.markDmRead(d.id).then(refreshDms) }}>
+                  <Avatar url={d.peer.avatar_url} name={d.peer.username} status={d.peer.status} size={32} frame={d.peer.frame} />
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <div className="ellipsis" style={d.unread > 0 ? { color: '#fff', fontWeight: 700 } : undefined}>{api.displayName(d.peer)}</div>
+                    {d.last && <div className="sub ellipsis">{d.last.mine ? 'Toi : ' : ''}{d.last.text}</div>}
+                  </span>
+                  {d.unread > 0 && <span className="badge">{d.unread}</span>}
+                </button>
+              ))}
             </div>
-            <Link to="/boutique"><button className="ghost full" style={{ marginTop: 6 }}>Boutique</button></Link>
-          </div>
+          </>
         )}
 
         {/* Barre d'appel */}
@@ -305,11 +380,17 @@ export default function Home() {
       <main className="chat">
         {toast && <div className="toast" onClick={() => setToast(null)}>{toast}</div>}
         {error && <div className="banner">{error}</div>}
-        {server && channel ? (
+        {homeMode ? (
+          activeDm ? (
+            <ChatView key={activeDm.id} server={dmServer} channel={{ id: activeDm.id, name: activeDm.peer.username, type: 'text', topic: '', slowmode: 0, readonly: false }} me={profile} members={dmMembers} dm={activeDm.peer} onChanged={() => void refreshDms()} />
+          ) : (
+            <FriendsPage onOpenDm={(id) => void openDmWith(id)} />
+          )
+        ) : server && channel ? (
           channel.type === 'voice' ? (
             <VoiceRoom key={channel.id} server={server} channel={channel} me={profile} members={members} />
           ) : (
-            <ChatView key={channel.id} server={server} channel={channel} me={profile} members={members} onChanged={() => void refreshServers()} />
+            <ChatView key={channel.id} server={server} channel={channel} me={profile} members={members} onChanged={() => void refreshServers()} onJump={(cid) => { setChanId(cid); clearChan(cid) }} />
           )
         ) : (
           <div className="chat-body">
@@ -355,7 +436,7 @@ export default function Home() {
       </div>
 
       {server && opened && (
-        <MemberCard server={server} member={opened} meId={profile.id} onClose={() => setOpenMember(null)} onChanged={async () => { await refreshServers(); await refreshMembers() }} />
+        <MemberCard server={server} member={opened} meId={profile.id} onOpenDm={(id) => { setOpenMember(null); void openDmWith(id) }} onClose={() => setOpenMember(null)} onChanged={async () => { await refreshServers(); await refreshMembers() }} />
       )}
       {server && settings && (
         <ServerSettings

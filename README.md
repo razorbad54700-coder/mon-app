@@ -38,3 +38,8 @@ Onglet **Actions** de GitHub → **Build Windows (.exe)** / **Build Android (.ap
 - Profil : pseudo en dégradé 2–3 couleurs (animé possible), 12 polices, décorations, fond de carte, dégradé de bannière, couleur de bio, contour, slogan.
 - Serveur : réglages avancés (filtres, anti-spam, limites, rétention, invitation à durée/usage limités, rôle automatique, bienvenue, salons privés, catégories, journal).
 - Partage d'écran : capture plus robuste + messages d'erreur précis.
+
+## Phase 8
+- Amis (demandes, acceptation, blocage), messages privés (réponses, modification, réactions, GIF, images), non-lus.
+- Dans les salons : répondre à un message, modifier ses messages, épingler (permission « gérer les messages »), mentions `@pseudo` avec liste de suggestions, `@everyone` pour les modérateurs, recherche dans le serveur.
+- Notifications : badge @ sur les salons, alerte sonore, notification du système (réglable dans Réglages > Apparence).

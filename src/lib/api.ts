@@ -335,6 +335,10 @@ export type Message = {
   clip_url: string | null
   gif_url?: string | null
   system?: boolean
+  edited?: number | null
+  pinned?: boolean
+  mentions?: string[]
+  reply?: { id: string; gone?: boolean; author_id?: string; author_name?: string; text?: string } | null
   created: number
   reactions: Record<string, string[]>
 }
@@ -342,21 +346,24 @@ export const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🔥'
 
 export const fixMessage = (m: Message): Message => ({ ...m, author: fixUser(m.author), image_url: absUrl(m.image_url), clip_url: absUrl(m.clip_url) })
 
+// Les conversations privées ont un id qui commence par « dm » (les salons sont des UUID hexadécimaux)
+const CB = (id: string) => (id.startsWith('dm') ? `/dms/${id}` : `/channels/${id}`)
+
 export async function listMessages(channelId: string, before?: string) {
   const r = await call<{ messages: Message[]; hasMore: boolean }>(
     'GET',
-    `/channels/${channelId}/messages` + (before ? `?before=${encodeURIComponent(before)}` : '')
+    `${CB(channelId)}/messages` + (before ? `?before=${encodeURIComponent(before)}` : '')
   )
   return { messages: r.messages.map(fixMessage), hasMore: r.hasMore }
 }
-export async function sendMessage(channelId: string, content: string, image: string | null, gif?: string | null) {
-  const r = await call<{ message: Message }>('POST', `/channels/${channelId}/messages`, { content, image, gif: gif || undefined })
+export async function sendMessage(channelId: string, content: string, image: string | null, gif?: string | null, reply?: string | null) {
+  const r = await call<{ message: Message }>('POST', `${CB(channelId)}/messages`, { content, image, gif: gif || undefined, reply: reply || undefined })
   return fixMessage(r.message)
 }
 export const deleteMessage = (channelId: string, messageId: string) =>
-  call('DELETE', `/channels/${channelId}/messages/${messageId}`)
+  call('DELETE', `${CB(channelId)}/messages/${messageId}`)
 export const toggleReaction = (channelId: string, messageId: string, emoji: string) =>
-  call('PUT', `/channels/${channelId}/messages/${messageId}/reactions`, { emoji })
+  call('PUT', `${CB(channelId)}/messages/${messageId}/reactions`, { emoji })
 
 // Réduit une photo à 1280 px max (JPEG) pour l'envoyer dans un message
 export function imageToUpload(file: File): Promise<string> {
@@ -457,3 +464,34 @@ export type AuditEntry = { id: string; at: number; by: string; by_name: string; 
 export const listAudit = async (serverId: string) => (await call<{ audit: AuditEntry[] }>('GET', `/servers/${serverId}/audit`)).audit
 export type Gif = { id: string; url: string; preview: string; w: number; h: number }
 export const searchGifs = (q: string) => call<{ enabled: boolean; gifs: Gif[] }>('GET', '/gifs' + (q ? `?q=${encodeURIComponent(q)}` : ''))
+
+// ---------- Phase 8 : modifier, épingler, rechercher, amis, messages privés ----------
+export async function editMessage(channelId: string, messageId: string, content: string) {
+  return fixMessage((await call<{ message: Message }>('PATCH', `${CB(channelId)}/messages/${messageId}`, { content })).message)
+}
+export const togglePin = (channelId: string, messageId: string) => call<{ pinned: boolean }>('PUT', `/channels/${channelId}/messages/${messageId}/pin`)
+export const listPins = async (channelId: string) => (await call<{ messages: Message[] }>('GET', `/channels/${channelId}/pins`)).messages.map(fixMessage)
+export type SearchResult = Message & { channelName: string }
+export const searchServer = async (serverId: string, q: string) => {
+  const r = await call<{ results: SearchResult[]; total: number }>('GET', `/servers/${serverId}/search?q=${encodeURIComponent(q)}`)
+  return { total: r.total, results: r.results.map((m) => ({ ...fixMessage(m), channelName: m.channelName })) }
+}
+export const markDmRead = (dmId: string) => call('POST', `/dms/${dmId}/read`)
+
+export type Friends = { friends: User[]; incoming: User[]; outgoing: User[]; blocked: User[] }
+export const getFriends = async (): Promise<Friends> => {
+  const r = await call<Friends>('GET', '/friends')
+  return { friends: r.friends.map(fixUser), incoming: r.incoming.map(fixUser), outgoing: r.outgoing.map(fixUser), blocked: r.blocked.map(fixUser) }
+}
+export const addFriend = (username: string) => call<{ state: string }>('POST', '/friends', { username })
+export const addFriendById = (userId: string) => call<{ state: string }>('POST', '/friends', { userId })
+export const acceptFriend = (id: string) => call('POST', `/friends/${id}`)
+export const removeFriend = (id: string) => call('DELETE', `/friends/${id}`)
+export const blockUser = (id: string) => call('POST', `/blocks/${id}`)
+export const unblockUser = (id: string) => call('DELETE', `/blocks/${id}`)
+export type DmInfo = { id: string; peer: User; last: { text: string; created: number; mine: boolean } | null; unread: number; updated: number }
+export const listDms = async () => (await call<{ dms: DmInfo[] }>('GET', '/dms')).dms.map((d) => ({ ...d, peer: fixUser(d.peer) }))
+export const openDm = async (userId: string) => {
+  const d = (await call<{ dm: DmInfo }>('POST', '/dms', { userId })).dm
+  return { ...d, peer: fixUser(d.peer) }
+}
