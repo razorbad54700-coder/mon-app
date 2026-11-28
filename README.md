@@ -31,3 +31,10 @@ Onglet **Actions** de GitHub → **Build Windows (.exe)** / **Build Android (.ap
 - 120 images/s dépend du PC et du débit montant (chaque spectateur reçoit son flux).
 - Partage d'écran impossible depuis le téléphone (on peut regarder). Les clips sont manuels (démarrer/arrêter).
 - Réseau très restrictif : ajoute un serveur TURN dans `serveur/data/config.json` : `"turn": { "urls": "turn:...", "username": "...", "credential": "..." }`
+
+## Phase 7+ (mise à jour)
+- Nouveau design façon Discord (colonne de serveurs avec bouton Accueil, menu du serveur, catégories de salons, panneau utilisateur en bas avec micro / casque / réglages, statut en popover).
+- Sélecteur d'emojis (≈1650 emojis + drapeaux, recherche FR/EN, récents, teintes de peau) et de GIFs (Giphy, clé facultative dans `config.json`).
+- Profil : pseudo en dégradé 2–3 couleurs (animé possible), 12 polices, décorations, fond de carte, dégradé de bannière, couleur de bio, contour, slogan.
+- Serveur : réglages avancés (filtres, anti-spam, limites, rétention, invitation à durée/usage limités, rôle automatique, bienvenue, salons privés, catégories, journal).
+- Partage d'écran : capture plus robuste + messages d'erreur précis.

@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import * as api from '../lib/api'
 import Avatar from '../components/Avatar'
-import { FONTS, nameStyle } from '../lib/nameStyle'
+import { FONTS, FONT_LABELS, gradientCss, nameStyle } from '../lib/nameStyle'
+import ColorsEditor from '../components/ColorsEditor'
 import { SCREEN_PRESETS, setPrefs, usePrefs } from '../lib/prefs'
 import { applyVolume } from '../lib/voice'
 import { playMessageSound } from '../lib/sounds'
@@ -31,12 +32,27 @@ export default function ProfilePage() {
   const [color, setColor] = useState(profile?.name_color ?? '#ffffff')
   const [font, setFont] = useState(profile?.name_font ?? 'sans')
   const [effect, setEffect] = useState(profile?.name_effect ?? 'none')
+  const [nameColors, setNameColors] = useState<string[]>(profile?.name_colors ?? [])
+  const [nameAngle, setNameAngle] = useState(profile?.name_angle ?? 90)
+  const [nameAnim, setNameAnim] = useState(Boolean(profile?.name_anim))
+  const [deco, setDeco] = useState<api.NameDeco>(profile?.name_deco ?? {})
+  const [cardColors, setCardColors] = useState<string[]>([])
+  const [cardAngle, setCardAngle] = useState(135)
+  const [banColors, setBanColors] = useState<string[]>([])
+  const [banAngle, setBanAngle] = useState(135)
+  const [bioColor, setBioColor] = useState('')
+  const [pAccent, setPAccent] = useState('')
+  const [tagline, setTagline] = useState('')
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
 
   useEffect(() => {
-    api.getMe().then((u) => { setLocation(u.location); setLinks(u.links) }).catch(() => {})
+    api.getMe().then((u) => {
+      setLocation(u.location); setLinks(u.links)
+      setCardColors(u.card_colors ?? []); setCardAngle(u.card_angle ?? 135); setBanColors(u.banner_colors ?? []); setBanAngle(u.banner_angle ?? 135)
+      setBioColor(u.bio_color ?? ''); setPAccent(u.profile_accent ?? ''); setTagline(u.tagline ?? '')
+    }).catch(() => {})
   }, [])
   useEffect(() => {
     if (tab !== 'av' || !navigator.mediaDevices?.enumerateDevices) return
@@ -57,6 +73,9 @@ export default function ProfilePage() {
         links: links.filter((l) => l.url.trim()),
         banner_color: useBannerColor ? bannerColor : '',
         name_color: color, name_font: font, name_effect: effect,
+        name_colors: nameColors, name_angle: nameAngle, name_anim: nameAnim, name_deco: deco,
+        card_colors: cardColors, card_angle: cardAngle, banner_colors: banColors, banner_angle: banAngle,
+        bio_color: bioColor, profile_accent: pAccent, tagline,
         ...(newAvatar !== undefined ? { avatar: newAvatar } : {}),
         ...(newBanner !== undefined ? { banner: newBanner } : {}),
       })
@@ -71,7 +90,7 @@ export default function ProfilePage() {
 
   const mics = devices.filter((d) => d.kind === 'audioinput')
   const cams = devices.filter((d) => d.kind === 'videoinput')
-  const bannerStyle = newBanner ? `center/cover url(${newBanner})` : newBanner === undefined && profile.banner_url ? `center/cover url(${profile.banner_url})` : useBannerColor ? bannerColor : 'linear-gradient(90deg, var(--accent), #00e5ff55)'
+  const bannerStyle = newBanner ? `center/cover url(${newBanner})` : newBanner === undefined && profile.banner_url ? `center/cover url(${profile.banner_url})` : banColors.length ? gradientCss(banColors, banAngle) : useBannerColor ? bannerColor : 'linear-gradient(90deg, var(--accent), #00e5ff55)'
 
   return (
     <div className="center">
@@ -85,18 +104,19 @@ export default function ProfilePage() {
 
         {tab === 'profile' && (
           <form onSubmit={onSave}>
-            <div className="preview" style={{ padding: 0, overflow: 'hidden' }}>
+            <div className="preview" style={{ padding: 0, overflow: 'hidden', borderRadius: 8, background: cardColors.length ? gradientCss(cardColors, cardAngle) : 'var(--panel)', boxShadow: pAccent ? `0 0 0 2px ${pAccent}` : undefined }}>
               <div className="banner-img" style={{ background: bannerStyle }} />
               <div style={{ padding: 14 }}>
                 <div className="row" style={{ marginTop: -44 }}>
                   <Avatar url={avatarPreview ?? null} name={username || '?'} status={profile.status} size={80} />
                   <div>
-                    <div style={{ fontSize: 22, ...nameStyle(color, font, effect) }}>{username || 'Pseudo'}</div>
+                    <div style={{ fontSize: 22, ...nameStyle(color, font, effect, { name_colors: nameColors, name_angle: nameAngle, name_anim: nameAnim, name_deco: deco }) }}>{username || 'Pseudo'}</div>
+                    {tagline && <div className="muted">{tagline}</div>}
                     <div className="muted">{pronouns}</div>
                   </div>
                 </div>
                 {(csEmoji || csText) && <p>{csEmoji} {csText}</p>}
-                {bio && <p style={{ whiteSpace: 'pre-wrap', marginBottom: 0 }}>{bio}</p>}
+                {bio && <p style={{ whiteSpace: 'pre-wrap', marginBottom: 0, color: bioColor || undefined }}>{bio}</p>}
               </div>
             </div>
 
@@ -118,14 +138,40 @@ export default function ProfilePage() {
             <label>Pseudo (tous les caractères sont permis : lettres, emojis, symboles…)</label>
             <input value={username} onChange={(e) => setUsername(e.target.value)} />
             <div className="grid3">
-              <div><label>Couleur</label><input type="color" value={color} onChange={(e) => setColor(e.target.value)} /></div>
+              <div><label>Couleur unie</label><input type="color" value={color} onChange={(e) => setColor(e.target.value)} /></div>
               <div><label>Police</label>
-                <select value={font} onChange={(e) => setFont(e.target.value)}>{Object.keys(FONTS).map((f) => <option key={f} value={f}>{f}</option>)}</select></div>
+                <select value={font} onChange={(e) => setFont(e.target.value)}>{Object.keys(FONTS).map((f) => <option key={f} value={f}>{FONT_LABELS[f] ?? f}</option>)}</select></div>
               <div><label>Effet</label>
                 <select value={effect} onChange={(e) => setEffect(e.target.value)}>
-                  <option value="none">Aucun</option><option value="glow">Lueur</option><option value="gradient">Dégradé</option>
+                  <option value="none">Aucun</option><option value="glow">Lueur</option><option value="gradient">Dégradé rose</option>
                 </select></div>
             </div>
+            <label>Dégradé du pseudo (2 ou 3 couleurs — remplace la couleur unie)</label>
+            <ColorsEditor colors={nameColors} angle={nameAngle} onChange={(c, a) => { setNameColors(c); setNameAngle(a) }} />
+            {nameColors.length >= 2 && <label className="perm"><input type="checkbox" checked={nameAnim} onChange={(e) => setNameAnim(e.target.checked)} /><span>Dégradé animé</span></label>}
+            <label>Décorations du pseudo</label>
+            <div className="setting-grid">
+              {([['italic', 'Italique'], ['underline', 'Souligné'], ['strike', 'Barré'], ['caps', 'MAJUSCULES'], ['lightweight', 'Texte fin']] as [keyof api.NameDeco, string][]).map(([k, l]) => (
+                <label key={k} className="perm"><input type="checkbox" checked={Boolean(deco[k])} onChange={(e) => setDeco({ ...deco, [k]: e.target.checked })} /><span>{l}</span></label>
+              ))}
+            </div>
+            <div className="grid3" style={{ gridTemplateColumns: '1fr 1fr' }}>
+              <div><label>Espacement des lettres : {deco.spacing ?? 0}</label><input type="range" min={0} max={10} value={deco.spacing ?? 0} onChange={(e) => setDeco({ ...deco, spacing: Number(e.target.value) })} /></div>
+              <div><label>Taille : +{deco.size ?? 0}</label><input type="range" min={0} max={6} value={deco.size ?? 0} onChange={(e) => setDeco({ ...deco, size: Number(e.target.value) })} /></div>
+            </div>
+
+            <label>Fond de ta carte de profil (1 couleur, ou 2-3 pour un dégradé)</label>
+            <ColorsEditor colors={cardColors} angle={cardAngle} onChange={(c, a) => { setCardColors(c); setCardAngle(a) }} />
+            <label>Dégradé de la bannière (si pas d&apos;image)</label>
+            <ColorsEditor colors={banColors} angle={banAngle} onChange={(c, a) => { setBanColors(c); setBanAngle(a) }} />
+            <div className="grid3" style={{ gridTemplateColumns: '1fr 1fr' }}>
+              <div><label>Couleur du texte de la bio</label>
+                <div className="row"><input type="color" value={bioColor || '#dbdee1'} onChange={(e) => setBioColor(e.target.value)} />{bioColor && <button type="button" className="small ghost" onClick={() => setBioColor('')}>Par défaut</button>}</div></div>
+              <div><label>Couleur du contour de la carte</label>
+                <div className="row"><input type="color" value={pAccent || '#5865f2'} onChange={(e) => setPAccent(e.target.value)} />{pAccent && <button type="button" className="small ghost" onClick={() => setPAccent('')}>Aucune</button>}</div></div>
+            </div>
+            <label>Slogan sous le pseudo</label>
+            <input maxLength={80} value={tagline} onChange={(e) => setTagline(e.target.value)} />
 
             <label>Statut personnalisé</label>
             <div className="row">

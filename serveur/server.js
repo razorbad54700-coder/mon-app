@@ -1,4 +1,4 @@
-// MonApp — serveur (Phase 7). Aucune dépendance : seulement Node.js 18+.
+// MonApp — serveur (Phase 7+). Aucune dépendance : seulement Node.js 18+.
 // Lancement : node server.js   (ou double-clic sur lancer-serveur.bat)
 const http = require('http')
 const fs = require('fs')
@@ -93,11 +93,21 @@ class HttpError extends Error {
 const bad = (m) => new HttpError(400, m)
 const forbidden = (m = "Tu n'as pas la permission de faire ça.") => new HttpError(403, m)
 const uid = () => crypto.randomUUID()
-const FONTS = ['sans', 'serif', 'mono', 'cursive']
+const FONTS = ['sans', 'serif', 'mono', 'cursive', 'impact', 'rounded', 'handwriting', 'elegant', 'typewriter', 'fantasy', 'narrow', 'wide']
 const EFFECTS = ['none', 'glow', 'gradient']
 const STATUSES = ['online', 'idle', 'dnd', 'invisible']
 const HEX = /^#[0-9a-fA-F]{6}$/
 const cpLen = (s) => [...s].length
+function colorList(v, max, label) {
+  if (v === undefined || v === null || v === '') return []
+  if (!Array.isArray(v) || v.length > max || v.some((c) => !HEX.test(c))) throw bad(`${label} : ${max} couleurs maximum, au format #rrggbb.`)
+  return v.map((c) => c.toLowerCase())
+}
+function angle(v, label) {
+  const n = Number(v)
+  if (!Number.isInteger(n) || n < 0 || n > 360) throw bad(`${label} : angle de 0 à 360.`)
+  return n
+}
 
 // Caractères interdits : invisibles ou de contrôle (ils permettent d'usurper l'identité de quelqu'un).
 // Tout le reste est autorisé : lettres de toutes les langues, emojis, symboles, espaces...
@@ -156,6 +166,10 @@ function pub(u, self) {
     name_effect: u.name_effect,
     frame: u.equipped?.frame || null,
     name_fx: u.equipped?.name_fx || null,
+    name_colors: u.name_colors || [],
+    name_angle: u.name_angle ?? 90,
+    name_anim: Boolean(u.name_anim),
+    name_deco: u.name_deco || {},
     title: SHOP_BY[u.equipped?.title]?.value || null,
   }
 }
@@ -166,6 +180,13 @@ const fullProfile = (u, self) => ({
   banner_url: u.banner ? `/api/banner/${u.id}?v=${u.bannerV || 0}` : null,
   created: u.created,
   banner_fx: u.equipped?.banner_fx || null,
+  card_colors: u.card_colors || [],
+  card_angle: u.card_angle ?? 135,
+  banner_colors: u.banner_colors || [],
+  banner_angle: u.banner_angle ?? 135,
+  bio_color: u.bio_color || '',
+  profile_accent: u.profile_accent || '',
+  tagline: u.tagline || '',
   badges: (u.badges || []).map((b) => b.id),
 })
 const usernameTaken = (n, exceptId) =>
@@ -195,7 +216,13 @@ function cleanPerms(obj) {
   return out
 }
 
-const mkChannel = (n, type, topic = '') => ({ id: uid(), name: n, type, topic, slowmode: 0, readonly: false })
+const mkChannel = (n, type, topic = '') => ({ id: uid(), name: n, type, topic, slowmode: 0, readonly: false, category: '', nsfw: false, userLimit: 0, roles: [] })
+const LANGS = ['fr', 'en', 'es', 'de', 'it', 'pt', 'ja', 'other']
+const defSettings = () => ({
+  autoRole: null, welcomeChannel: null, joinMessages: false, joinText: '', minMemberMinutes: 0, bannedWords: [], blockLinks: false,
+  allowGifs: true, maxMessageLength: 2000, retentionDays: 0, maxMembers: 500, voiceLimit: 8, spamPer5s: 6, tags: [], language: 'fr',
+  colors: [], colorAngle: 135, bannerColors: [], bannerAngle: 135, inviteMaxUses: 0, inviteExpiresHours: 0, defaultSlowmode: 0, motto: '',
+})
 const newMember = (accepted) => ({ roles: [], nick: null, joined: Date.now(), accepted })
 
 function newInvite() {
@@ -218,6 +245,10 @@ function newServer(ownerId, serverName) {
     members: { [ownerId]: newMember(true) },
     bans: {},
     sounds: [],
+    settings: defSettings(),
+    audit: [],
+    inviteUses: 0,
+    inviteCreated: Date.now(),
   }
 }
 
@@ -233,6 +264,10 @@ function migrate() {
     s.roles ??= []
     s.bans ??= {}
     s.sounds ??= []
+    s.settings = { ...defSettings(), ...(s.settings || {}) }
+    s.audit ??= []
+    s.inviteUses ??= 0
+    s.inviteCreated ??= s.created
     let adminRole = null
     for (const [id, v] of Object.entries(s.members)) {
       if (typeof v !== 'string') continue
@@ -256,6 +291,10 @@ function migrate() {
       c.topic ??= ''
       c.slowmode ??= 0
       c.readonly ??= false
+      c.category ??= ''
+      c.nsfw ??= false
+      c.userLimit ??= 0
+      c.roles ??= []
     }
   }
   if (changed) save()
@@ -314,6 +353,18 @@ function requireAccepted(s, user) {
   if (needsAccept(s, user.id)) throw forbidden("Accepte d'abord le règlement du serveur.")
 }
 
+const canSee = (s, userId, ch) => {
+  if (!ch.roles || !ch.roles.length || s.owner === userId) return true
+  const p = permsOf(s, userId)
+  if (p.manage_channels) return true
+  const m = s.members[userId]
+  return Boolean(m && m.roles.some((r) => ch.roles.includes(r)))
+}
+function audit(s, by, text) {
+  s.audit.push({ id: uid(), at: Date.now(), by, text: String(text).slice(0, 200) })
+  while (s.audit.length > 300) s.audit.shift()
+}
+
 function serverView(s, user) {
   const perms = permsOf(s, user.id)
   const m = s.members[user.id]
@@ -325,7 +376,9 @@ function serverView(s, user) {
     isOwner: s.owner === user.id,
     perms,
     invite: perms.create_invite ? s.invite : null,
-    channels: s.channels,
+    channels: s.channels.filter((c) => canSee(s, user.id, c)),
+    settings: perms.manage_server ? s.settings : (({ tags, language, colors, colorAngle, bannerColors, bannerAngle, maxMessageLength, allowGifs, motto }) => ({ tags, language, colors, colorAngle, bannerColors, bannerAngle, maxMessageLength, allowGifs, motto }))(s.settings),
+    inviteInfo: perms.manage_server ? { uses: s.inviteUses, created: s.inviteCreated } : undefined,
     roles: s.roles.map((r) => ({ id: r.id, name: r.name, color: r.color, hoist: r.hoist, permissions: r.permissions, rank: rankOf(s, r.id) })),
     everyone: perms.manage_roles || perms.manage_server ? s.everyone : undefined,
     myRoles: m.roles,
@@ -333,7 +386,7 @@ function serverView(s, user) {
     needsAccept: needsAccept(s, user.id),
     community: s.community,
     memberCount: Object.keys(s.members).length,
-    voice: Object.fromEntries(s.channels.filter((c) => voice[c.id]).map((c) => [c.id, voiceView(c.id)])),
+    voice: Object.fromEntries(s.channels.filter((c) => voice[c.id] && canSee(s, user.id, c)).map((c) => [c.id, voiceView(c.id)])),
     sounds: s.sounds.map((x) => ({ id: x.id, name: x.name, emoji: x.emoji, url: `/api/sounds/${x.file}` })),
   }
 }
@@ -355,6 +408,25 @@ function push(c, event, data) {
 function broadcast(server, event, data, extraUsers = []) {
   for (const c of clients) if (server.members[c.userId] || extraUsers.includes(c.userId)) push(c, event, data)
 }
+setInterval(() => {
+  const now = Date.now()
+  let changed = false
+  for (const s of Object.values(db.servers)) {
+    const days = s.settings && s.settings.retentionDays
+    if (!days) continue
+    for (const c of s.channels) {
+      const list = msgs[c.id]
+      if (!list) continue
+      const keep = list.filter((x) => now - x.created < days * 86400e3)
+      if (keep.length !== list.length) {
+        for (const x of list) if (!keep.includes(x)) removeMessageFiles(x)
+        msgs[c.id] = keep
+        changed = true
+      }
+    }
+  }
+  if (changed) saveMsgs()
+}, 3600e3)
 setInterval(() => {
   for (const c of clients) {
     const u = db.users[c.userId]
@@ -383,11 +455,14 @@ function saveImage(value) {
 }
 
 // ---------- Messages ----------
-const EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🔥', '🎉', '👀']
+const EMOJI_RE = /^\p{RGI_Emoji}$/v
 const MAX_PER_CHANNEL = 5000
 
 function findChannelServer(user, cid) {
-  for (const s of Object.values(db.servers)) if (s.members[user.id] && s.channels.some((c) => c.id === cid)) return s
+  for (const s of Object.values(db.servers)) {
+    const ch = s.members[user.id] && s.channels.find((c) => c.id === cid)
+    if (ch && canSee(s, user.id, ch)) return s
+  }
   throw new HttpError(404, 'Salon introuvable.')
 }
 const channelOf = (s, cid) => s.channels.find((c) => c.id === cid)
@@ -395,14 +470,16 @@ const channelOf = (s, cid) => s.channels.find((c) => c.id === cid)
 function msgView(m, s) {
   const u = db.users[m.author]
   const author = u
-    ? (({ id, username, avatar_url, name_color, name_font, name_effect, frame, name_fx, title }) => ({ id, username, avatar_url, name_color, name_font, name_effect, frame, name_fx, title }))(pub(u, false))
-    : { id: m.author, username: 'Ancien membre', avatar_url: null, name_color: '#9a9cb5', name_font: 'sans', name_effect: 'none', frame: null, name_fx: null, title: null }
+    ? (({ id, username, avatar_url, name_color, name_font, name_effect, frame, name_fx, title, name_colors, name_angle, name_anim, name_deco }) => ({ id, username, avatar_url, name_color, name_font, name_effect, frame, name_fx, title, name_colors, name_angle, name_anim, name_deco }))(pub(u, false))
+    : { id: m.author, username: 'Ancien membre', avatar_url: null, name_color: '#9a9cb5', name_font: 'sans', name_effect: 'none', frame: null, name_fx: null, title: null, name_colors: [], name_angle: 90, name_anim: false, name_deco: {} }
   author.nick = s.members[m.author]?.nick || null
   author.role_color = roleColor(s, m.author)
   return {
     id: m.id, channelId: m.channelId, author, content: m.content,
     image_url: m.image ? `/api/images/${m.image}` : null,
     clip_url: m.clip ? `/api/clips/${m.clip}` : null,
+    gif_url: m.gif || null,
+    system: Boolean(m.system),
     created: m.created, reactions: m.reactions,
   }
 }
@@ -420,9 +497,11 @@ function purgeChannel(cid) {
 }
 function pushMessage(s, cid, user, content, files) {
   const list = (msgs[cid] = msgs[cid] || [])
-  const msg = { id: uid(), channelId: cid, author: user.id, content, image: files.image || null, clip: files.clip || null, created: Date.now(), reactions: {} }
+  const msg = { id: uid(), channelId: cid, author: user.id, content, image: files.image || null, clip: files.clip || null, gif: files.gif || null, system: Boolean(files.system), created: Date.now(), reactions: {} }
   list.push(msg)
-  if (files.clip) track(user, 'clips')
+  if (files.system) {
+    /* message automatique : pas de pièces */
+  } else if (files.clip) track(user, 'clips')
   else {
     if (files.image) track(user, 'images')
     if (content.length >= 3 || files.image) track(user, 'messages')
@@ -435,30 +514,40 @@ function pushMessage(s, cid, user, content, files) {
 }
 
 const sendTimes = new Map()
-function sendLimit(userId) {
+function sendLimit(userId, max = 6) {
   const now = Date.now()
   const list = (sendTimes.get(userId) || []).filter((t) => now - t < 5000)
-  if (list.length >= 6) throw new HttpError(429, 'Tu écris trop vite, doucement 🙂')
+  if (list.length >= max) throw new HttpError(429, 'Tu écris trop vite, doucement 🙂')
   list.push(now)
   sendTimes.set(userId, list)
 }
 const lastSend = new Map()
-function checkCanPost(s, user, channel, extra) {
+const GIF_RE = /^https:\/\/(media\d*\.giphy\.com|i\.giphy\.com|media\.tenor\.com|c\.tenor\.com)\/[\w\-./%~+=?&]{1,300}$/
+function checkCanPost(s, user, channel, extra, content = '', isGif = false) {
   requireAccepted(s, user)
   need(s, user, 'send_messages')
   if (extra) need(s, user, extra)
+  const st = s.settings
+  if (!has(s, user.id, 'manage_messages')) {
+    const waitMin = st.minMemberMinutes - (Date.now() - s.members[user.id].joined) / 60000
+    if (waitMin > 0) throw forbidden(`Les nouveaux membres doivent attendre encore ${Math.ceil(waitMin)} min avant d'écrire.`)
+    const lc = content.toLowerCase()
+    if (st.bannedWords.some((w) => lc.includes(w))) throw bad('Ton message contient un mot interdit sur ce serveur.')
+    if (st.blockLinks && /https?:\/\/|www\./i.test(content)) throw bad("Les liens sont interdits sur ce serveur.")
+  }
+  if (cpLen(content) > st.maxMessageLength) throw bad(`Message trop long (${st.maxMessageLength} caractères max sur ce serveur).`)
+  if (isGif && !st.allowGifs) throw forbidden('Les GIFs sont désactivés sur ce serveur.')
   if (channel.readonly && !has(s, user.id, 'manage_messages')) throw forbidden('Ce salon est en lecture seule.')
   const key = `${channel.id}:${user.id}`
   if (channel.slowmode > 0 && !has(s, user.id, 'manage_messages')) {
     const wait = channel.slowmode * 1000 - (Date.now() - (lastSend.get(key) || 0))
     if (wait > 0) throw new HttpError(429, `Mode lent : attends encore ${Math.ceil(wait / 1000)} s.`)
   }
-  sendLimit(user.id)
+  sendLimit(user.id, st.spamPer5s)
   lastSend.set(key, Date.now())
 }
 
 // ---------- Vocal (la voix passe en direct entre les joueurs ; le serveur sert d'intermédiaire) ----------
-const MAX_VOICE = 8
 const voice = {} // idDuSalon -> Map(idUtilisateur -> état)
 const BUILTIN_SOUNDS = ['builtin:ding', 'builtin:buzzer', 'builtin:pouet', 'builtin:tada']
 const voiceView = (cid) => [...(voice[cid] || new Map())].map(([userId, st]) => ({ userId, ...st }))
@@ -972,6 +1061,29 @@ async function route(req, res) {
         return { label: freeText(l.label, 30, 'Nom du lien').replace(/\n/g, ' ') || url2, url: url2 }
       })
     }
+    if (b.name_colors !== undefined) user.name_colors = colorList(b.name_colors, 3, 'Couleurs du pseudo')
+    if (b.name_angle !== undefined) user.name_angle = angle(b.name_angle, 'Angle du pseudo')
+    if (b.name_anim !== undefined) user.name_anim = Boolean(b.name_anim)
+    if (b.name_deco !== undefined) {
+      const d = b.name_deco || {}
+      const sp = Number(d.spacing || 0)
+      const sz = Number(d.size || 0)
+      if (!Number.isFinite(sp) || sp < 0 || sp > 10 || !Number.isFinite(sz) || sz < 0 || sz > 6) throw bad('Style du pseudo invalide.')
+      user.name_deco = { italic: Boolean(d.italic), underline: Boolean(d.underline), strike: Boolean(d.strike), caps: Boolean(d.caps), lightweight: Boolean(d.lightweight), spacing: sp, size: sz }
+    }
+    if (b.card_colors !== undefined) user.card_colors = colorList(b.card_colors, 3, 'Couleurs du fond')
+    if (b.card_angle !== undefined) user.card_angle = angle(b.card_angle, 'Angle du fond')
+    if (b.banner_colors !== undefined) user.banner_colors = colorList(b.banner_colors, 3, 'Couleurs de la bannière')
+    if (b.banner_angle !== undefined) user.banner_angle = angle(b.banner_angle, 'Angle de la bannière')
+    if (b.bio_color !== undefined) {
+      if (b.bio_color !== '' && !HEX.test(b.bio_color)) throw bad('Couleur invalide.')
+      user.bio_color = b.bio_color
+    }
+    if (b.profile_accent !== undefined) {
+      if (b.profile_accent !== '' && !HEX.test(b.profile_accent)) throw bad('Couleur invalide.')
+      user.profile_accent = b.profile_accent
+    }
+    if (b.tagline !== undefined) user.tagline = freeText(b.tagline, 80, 'Slogan').replace(/\n/g, ' ')
     if (b.status !== undefined) {
       if (!STATUSES.includes(b.status)) throw bad('Statut invalide.')
       user.status = b.status
@@ -1041,8 +1153,14 @@ async function route(req, res) {
   function joinServer(s) {
     if (s.bans[user.id]) throw forbidden('Tu as été banni de ce serveur.')
     if (!s.members[user.id]) {
-      if (Object.keys(s.members).length >= 500) throw bad('Ce serveur est plein.')
+      if (Object.keys(s.members).length >= s.settings.maxMembers) throw bad('Ce serveur est plein.')
       s.members[user.id] = newMember(!(s.community.enabled && s.community.requireAccept))
+      if (s.settings.autoRole && s.roles.some((r) => r.id === s.settings.autoRole)) s.members[user.id].roles.push(s.settings.autoRole)
+      s.inviteUses++
+      if (s.settings.joinMessages) {
+        const wc = s.channels.find((c) => c.id === s.settings.welcomeChannel && c.type === 'text') || s.channels.find((c) => c.type === 'text')
+        if (wc) pushMessage(s, wc.id, user, (s.settings.joinText || 'Bienvenue {user} !').replace(/\{user\}/g, user.username).slice(0, 300), { system: true })
+      }
       save()
       broadcast(s, 'refresh', {})
     }
@@ -1054,6 +1172,11 @@ async function route(req, res) {
     const code = String(b.code || '').trim().toUpperCase()
     const s = Object.values(db.servers).find((x) => x.invite === code)
     if (!s) throw new HttpError(404, "Code d'invitation invalide.")
+    if (!s.members[user.id]) {
+      const st = s.settings
+      if (st.inviteExpiresHours && Date.now() > s.inviteCreated + st.inviteExpiresHours * 3600e3) throw bad("Cette invitation a expiré.")
+      if (st.inviteMaxUses && s.inviteUses >= st.inviteMaxUses) throw bad("Cette invitation a atteint son nombre d'utilisations maximum.")
+    }
     return joinServer(s)
   }
 
@@ -1154,6 +1277,9 @@ async function route(req, res) {
     const s = serverFor(user, m[1])
     need(s, user, 'manage_server')
     s.invite = newInvite()
+    s.inviteUses = 0
+    s.inviteCreated = Date.now()
+    audit(s, user.id, `${user.username} a régénéré le lien d'invitation`)
     save()
     return send(res, 200, { server: serverView(s, user) })
   }
@@ -1306,6 +1432,22 @@ async function route(req, res) {
     return send(res, 200, { server: serverView(s, user) })
   }
 
+  // ----- GIFs (Giphy, clé facultative dans config.json : giphyKey) -----
+  if (p === '/api/gifs' && method === 'GET') {
+    if (!config.giphyKey) return send(res, 200, { enabled: false, gifs: [] })
+    const q = String(url.searchParams.get('q') || '').slice(0, 60)
+    const endpoint = q ? 'search' : 'trending'
+    const api = `https://api.giphy.com/v1/gifs/${endpoint}?api_key=${encodeURIComponent(config.giphyKey)}&limit=24&rating=pg-13&lang=fr${q ? `&q=${encodeURIComponent(q)}` : ''}`
+    try {
+      const r = await fetch(api, { signal: AbortSignal.timeout(6000) })
+      const j = await r.json()
+      const gifs = (j.data || []).map((g) => ({ id: g.id, url: g.images.fixed_height.url, preview: g.images.fixed_height_small?.url || g.images.fixed_height.url, w: Number(g.images.fixed_height.width), h: Number(g.images.fixed_height.height) })).filter((g) => GIF_RE.test(g.url))
+      return send(res, 200, { enabled: true, gifs })
+    } catch {
+      throw new HttpError(502, 'Impossible de joindre Giphy depuis le serveur.')
+    }
+  }
+
   // ----- Salons -----
   if ((m = /^\/api\/servers\/([\w-]+)\/channels$/.exec(p)) && method === 'POST') {
     const s = serverFor(user, m[1])
@@ -1313,7 +1455,10 @@ async function route(req, res) {
     const b = await readBody(req)
     if (s.channels.length >= 50) throw bad('Maximum 50 salons.')
     const ch = mkChannel(cleanChannelName(b.name), b.type === 'voice' ? 'voice' : 'text', freeText(b.topic, 200, 'Sujet').replace(/\n/g, ' '))
+    ch.slowmode = s.settings.defaultSlowmode
+    if (b.category !== undefined) ch.category = cleanCategory(b.category)
     s.channels.push(ch)
+    audit(s, user.id, `${user.username} a créé le salon ${ch.name}`)
     save()
     broadcast(s, 'refresh', {})
     return send(res, 201, { server: serverView(s, user) })
@@ -1334,6 +1479,18 @@ async function route(req, res) {
         ch.slowmode = n
       }
       if (b.readonly !== undefined) ch.readonly = Boolean(b.readonly)
+      if (b.nsfw !== undefined) ch.nsfw = Boolean(b.nsfw)
+      if (b.category !== undefined) ch.category = cleanCategory(b.category)
+      if (b.userLimit !== undefined) {
+        const n = Number(b.userLimit)
+        if (!Number.isInteger(n) || n < 0 || n > 8) throw bad('Limite vocale : 0 (aucune) à 8.')
+        ch.userLimit = n
+      }
+      if (b.roles !== undefined) {
+        if (!Array.isArray(b.roles)) throw bad('Rôles invalides.')
+        ch.roles = b.roles.filter((r) => s.roles.some((x) => x.id === r)).slice(0, 20)
+      }
+      audit(s, user.id, `${user.username} a modifié le salon ${ch.name}`)
       save()
       broadcast(s, 'refresh', {})
       return send(res, 200, { server: serverView(s, user) })
@@ -1341,11 +1498,89 @@ async function route(req, res) {
     if (method === 'DELETE') {
       if (s.channels.length <= 1) throw bad('Un serveur doit garder au moins un salon.')
       s.channels = s.channels.filter((c) => c.id !== ch.id)
+      audit(s, user.id, `${user.username} a supprimé le salon ${ch.name}`)
       purgeChannel(ch.id)
       save()
       broadcast(s, 'refresh', {})
       return send(res, 200, { server: serverView(s, user) })
     }
+  }
+
+  // déplacer un salon (haut/bas)
+  if ((m = /^\/api\/servers\/([\w-]+)\/channels\/([\w-]+)\/move$/.exec(p)) && method === 'POST') {
+    const s = serverFor(user, m[1])
+    need(s, user, 'manage_channels')
+    const b = await readBody(req)
+    const i = s.channels.findIndex((c) => c.id === m[2])
+    if (i < 0) throw new HttpError(404, 'Salon introuvable.')
+    const j = b.dir === 'up' ? i - 1 : i + 1
+    if (j < 0 || j >= s.channels.length) return send(res, 200, { server: serverView(s, user) })
+    ;[s.channels[i], s.channels[j]] = [s.channels[j], s.channels[i]]
+    save()
+    broadcast(s, 'refresh', {})
+    return send(res, 200, { server: serverView(s, user) })
+  }
+
+  // réglages avancés du serveur
+  if ((m = /^\/api\/servers\/([\w-]+)\/settings$/.exec(p)) && method === 'PATCH') {
+    const s = serverFor(user, m[1])
+    need(s, user, 'manage_server')
+    const b = await readBody(req)
+    const st = s.settings
+    const int = (v, lo, hi, label) => {
+      const n = Number(v)
+      if (!Number.isInteger(n) || n < lo || n > hi) throw bad(`${label} : entre ${lo} et ${hi}.`)
+      return n
+    }
+    if (b.autoRole !== undefined) {
+      if (b.autoRole && !s.roles.some((r) => r.id === b.autoRole)) throw bad('Rôle introuvable.')
+      if (b.autoRole && rankOf(s, b.autoRole) >= topRank(s, user.id) && s.owner !== user.id) throw forbidden('Tu ne peux pas choisir un rôle plus haut que le tien.')
+      st.autoRole = b.autoRole || null
+    }
+    if (b.welcomeChannel !== undefined) {
+      if (b.welcomeChannel && !s.channels.some((c) => c.id === b.welcomeChannel && c.type === 'text')) throw bad('Salon introuvable.')
+      st.welcomeChannel = b.welcomeChannel || null
+    }
+    if (b.joinMessages !== undefined) st.joinMessages = Boolean(b.joinMessages)
+    if (b.joinText !== undefined) st.joinText = freeText(b.joinText, 300, "Message d'accueil").replace(/\n/g, ' ')
+    if (b.minMemberMinutes !== undefined) st.minMemberMinutes = int(b.minMemberMinutes, 0, 10080, 'Délai avant d\'écrire (min)')
+    if (b.bannedWords !== undefined) {
+      if (!Array.isArray(b.bannedWords)) throw bad('Mots interdits invalides.')
+      st.bannedWords = [...new Set(b.bannedWords.map((w) => String(w).trim().toLowerCase().slice(0, 40)).filter(Boolean))].slice(0, 100)
+    }
+    if (b.blockLinks !== undefined) st.blockLinks = Boolean(b.blockLinks)
+    if (b.allowGifs !== undefined) st.allowGifs = Boolean(b.allowGifs)
+    if (b.maxMessageLength !== undefined) st.maxMessageLength = int(b.maxMessageLength, 50, 2000, 'Longueur max')
+    if (b.retentionDays !== undefined) st.retentionDays = int(b.retentionDays, 0, 365, 'Conservation (jours)')
+    if (b.maxMembers !== undefined) st.maxMembers = int(b.maxMembers, 2, 500, 'Membres max')
+    if (b.voiceLimit !== undefined) st.voiceLimit = int(b.voiceLimit, 2, 8, 'Limite vocale')
+    if (b.spamPer5s !== undefined) st.spamPer5s = int(b.spamPer5s, 1, 20, 'Messages / 5 s')
+    if (b.defaultSlowmode !== undefined) st.defaultSlowmode = int(b.defaultSlowmode, 0, 21600, 'Mode lent par défaut')
+    if (b.inviteMaxUses !== undefined) st.inviteMaxUses = int(b.inviteMaxUses, 0, 10000, "Utilisations max de l'invitation")
+    if (b.inviteExpiresHours !== undefined) st.inviteExpiresHours = int(b.inviteExpiresHours, 0, 8760, "Expiration de l'invitation (h)")
+    if (b.tags !== undefined) {
+      if (!Array.isArray(b.tags)) throw bad('Étiquettes invalides.')
+      st.tags = [...new Set(b.tags.map((t) => String(t).trim().slice(0, 20)).filter(Boolean))].slice(0, 8)
+    }
+    if (b.language !== undefined) {
+      if (!LANGS.includes(b.language)) throw bad('Langue inconnue.')
+      st.language = b.language
+    }
+    if (b.motto !== undefined) st.motto = freeText(b.motto, 80, 'Devise').replace(/\n/g, ' ')
+    if (b.colors !== undefined) st.colors = colorList(b.colors, 3, 'Couleurs du serveur')
+    if (b.colorAngle !== undefined) st.colorAngle = angle(b.colorAngle, 'Angle')
+    if (b.bannerColors !== undefined) st.bannerColors = colorList(b.bannerColors, 3, 'Couleurs de bannière')
+    if (b.bannerAngle !== undefined) st.bannerAngle = angle(b.bannerAngle, 'Angle de bannière')
+    audit(s, user.id, `${user.username} a modifié les réglages du serveur`)
+    save()
+    broadcast(s, 'refresh', {})
+    return send(res, 200, { server: serverView(s, user) })
+  }
+
+  if ((m = /^\/api\/servers\/([\w-]+)\/audit$/.exec(p)) && method === 'GET') {
+    const s = serverFor(user, m[1])
+    need(s, user, 'manage_server')
+    return send(res, 200, { audit: s.audit.slice(-100).reverse().map((a) => ({ ...a, by_name: db.users[a.by]?.username || '?' })) })
   }
 
   // ----- Soundboard -----
@@ -1387,7 +1622,8 @@ async function route(req, res) {
     if (channel.type !== 'voice') throw bad("Ce n'est pas un salon vocal.")
     requireAccepted(s, user)
     need(s, user, 'connect')
-    if (voice[m[1]] && !voice[m[1]].has(user.id) && voice[m[1]].size >= MAX_VOICE) throw bad(`Salon vocal plein (${MAX_VOICE} personnes max).`)
+    const maxV = Math.min(s.settings.voiceLimit, channel.userLimit || 8)
+    if (voice[m[1]] && !voice[m[1]].has(user.id) && voice[m[1]].size >= maxV) throw bad(`Salon vocal plein (${maxV} personnes max).`)
     if (voiceChannelOf(user.id) !== m[1]) {
       leaveVoice(user.id)
       voice[m[1]] = voice[m[1]] || new Map()
@@ -1467,11 +1703,12 @@ async function route(req, res) {
     if (method === 'POST') {
       const b = await readBody(req, 1200 * 1024)
       const content = typeof b.content === 'string' ? b.content.trim() : ''
-      if (cpLen(content) > 2000) throw bad('Message trop long (2000 caractères max).')
-      if (!content && !b.image) throw bad('Message vide.')
-      checkCanPost(s, user, channel, b.image ? 'attach_files' : null)
+      const gif = typeof b.gif === 'string' && b.gif ? b.gif : null
+      if (gif && !GIF_RE.test(gif)) throw bad('GIF non valide.')
+      if (!content && !b.image && !gif) throw bad('Message vide.')
+      checkCanPost(s, user, channel, b.image ? 'attach_files' : null, content, Boolean(gif))
       const image = b.image ? saveImage(String(b.image)) : null
-      return send(res, 201, { message: pushMessage(s, cid, user, content, { image }) })
+      return send(res, 201, { message: pushMessage(s, cid, user, content, { image, gif }) })
     }
   }
 
@@ -1513,9 +1750,10 @@ async function route(req, res) {
     requireAccepted(s, user)
     need(s, user, 'add_reactions')
     const b = await readBody(req)
-    if (!EMOJIS.includes(b.emoji)) throw bad('Emoji non autorisé.')
+    if (typeof b.emoji !== 'string' || b.emoji.length > 40 || !EMOJI_RE.test(b.emoji)) throw bad('Emoji non valide.')
     const msg = (msgs[m[1]] || []).find((x) => x.id === m[2])
     if (!msg) throw new HttpError(404, 'Message introuvable.')
+    if (!msg.reactions[b.emoji] && Object.keys(msg.reactions).length >= 20) throw bad('20 réactions différentes maximum par message.')
     const users = msg.reactions[b.emoji] || []
     const i = users.indexOf(user.id)
     if (i >= 0) users.splice(i, 1)
@@ -1533,6 +1771,9 @@ async function route(req, res) {
   throw new HttpError(404, 'Route inconnue.')
 }
 
+function cleanCategory(v) {
+  return freeText(v, 30, 'Catégorie').replace(/\n/g, ' ').trim()
+}
 function cleanChannelName(v) {
   const s = name(v, 1, 32, 'Nom du salon').toLowerCase().replace(/\s+/g, '-')
   if (!/^[\p{L}\p{N}\p{Extended_Pictographic}_-]+$/u.test(s)) throw bad('Nom du salon : lettres, chiffres, emojis, - et _ seulement.')

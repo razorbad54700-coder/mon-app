@@ -34,3 +34,13 @@ Sans cette étape, le bouton « Continuer avec Google » dit simplement que ce n
 4. Copie l'ID client (qui finit par .apps.googleusercontent.com) et ajoute-le dans serveur/data/config.json :
      "googleClientId": "TON-ID.apps.googleusercontent.com"
    (sans oublier la virgule avec la ligne du dessus). Relance le serveur.
+
+=== GIFs (facultatif) ===
+1. Va sur https://developers.giphy.com , crée un compte gratuit puis une "App" (type API) pour obtenir une clé.
+2. Ouvre serveur/data/config.json et ajoute une ligne :   "giphyKey": "TA_CLE",
+   (sans oublier la virgule à la ligne d'avant)
+3. Relance le serveur. Le bouton smiley du chat affichera alors l'onglet GIFs avec recherche.
+
+=== Réglages avancés d'un serveur ===
+Paramètres du serveur > Apparence / Modération & limites / Invitations / Journal, et options de chaque salon
+(catégorie, salon privé par rôle, limite vocale, 18+, monter/descendre).

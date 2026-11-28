@@ -485,28 +485,63 @@ async function tuneSender(sender: RTCRtpSender) {
 }
 
 export const canShareScreen = () => Boolean(navigator.mediaDevices?.getDisplayMedia)
+const isDesktopApp = () => Boolean((window as unknown as { monappDesktop?: unknown }).monappDesktop)
+
+const explain = (e: unknown) => {
+  const name = e instanceof DOMException || e instanceof Error ? e.name : 'Erreur'
+  const msg = e instanceof Error ? e.message : ''
+  if (name === 'NotReadableError') return "Windows ou le système empêche la capture de cet écran/fenêtre. Essaie de partager l'écran entier."
+  if (name === 'NotFoundError') return "Aucun écran à partager n'a été trouvé."
+  if (name === 'SecurityError' || name === 'NotAllowedError') return "Le partage d'écran a été refusé par le système (autorisation d'enregistrement d'écran ?)."
+  return `Partage d'écran impossible (${name}${msg ? ' : ' + msg : ''}).`
+}
+
+// Plan A : getDisplayMedia (standard). Plan B (appli Windows) : capture directe de la source choisie.
+async function captureScreen(preset: (typeof SCREEN_PRESETS)[string], withAudio: boolean): Promise<MediaStream> {
+  const video: MediaTrackConstraints = { width: { ideal: preset.width }, height: { ideal: preset.height }, frameRate: { ideal: preset.fps, max: preset.fps } }
+  try {
+    return await navigator.mediaDevices.getDisplayMedia({ video, audio: withAudio })
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'AbortError') throw e
+    const d = (window as unknown as { monappDesktop?: { lastSource: () => Promise<string | null> } }).monappDesktop
+    const id = d ? await d.lastSource() : null
+    if (!id) throw e
+    const legacy = {
+      video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: id, maxWidth: preset.width, maxHeight: preset.height, maxFrameRate: preset.fps } },
+      audio: withAudio ? { mandatory: { chromeMediaSource: 'desktop' } } : false,
+    }
+    try {
+      return await navigator.mediaDevices.getUserMedia(legacy as unknown as MediaStreamConstraints)
+    } catch {
+      // Dernier essai : sans le son
+      return await navigator.mediaDevices.getUserMedia({ ...legacy, audio: false } as unknown as MediaStreamConstraints)
+    }
+  }
+}
 
 export async function startScreen() {
-  if (!state.channelId || !local || state.screen) return
-  if (!canShareScreen()) return set({ error: "Le partage d'écran n'est pas disponible sur cet appareil (ordinateur seulement)." })
+  if (!state.channelId || !local) return set({ error: "Rejoins d'abord le salon vocal pour partager ton écran." })
+  if (state.screen) return
+  if (!canShareScreen() && !isDesktopApp())
+    return set({ error: "Le partage d'écran n'est pas possible depuis un téléphone (Android ne le permet pas dans une appli web). Utilise l'appli Windows ou un navigateur sur ordinateur — le téléphone peut regarder." })
   const pr = getPrefs()
   const preset = SCREEN_PRESETS[pr.screenPreset] ?? SCREEN_PRESETS['1080p60']
   try {
-    const s = await navigator.mediaDevices.getDisplayMedia({
-      video: { width: { ideal: preset.width }, height: { ideal: preset.height }, frameRate: { ideal: preset.fps, max: preset.fps } },
-      audio: pr.screenAudio,
-    })
+    const s = await captureScreen(preset, pr.screenAudio)
     const vt = s.getVideoTracks()[0]
-    if (vt) {
-      vt.contentHint = 'motion'
-      vt.onended = () => stopScreen()
+    if (!vt) {
+      s.getTracks().forEach((t) => t.stop())
+      return set({ error: "Aucune image reçue de l'écran." })
     }
+    vt.contentHint = 'motion'
+    vt.onended = () => stopScreen()
     screenStream = s
     for (const p of peers.values()) addScreenToPeer(p)
     set({ screen: true, localScreen: s, error: null })
     pushState()
   } catch (e) {
-    if (!(e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'AbortError'))) set({ error: "Impossible de partager l'écran." })
+    if (e instanceof DOMException && e.name === 'AbortError') return
+    set({ error: explain(e) })
   }
 }
 

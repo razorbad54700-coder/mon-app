@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import * as api from '../lib/api'
 import Avatar from './Avatar'
+import ServerAdvanced from './ServerAdvanced'
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : 'Erreur')
-type Tab = 'general' | 'community' | 'roles' | 'channels' | 'sounds' | 'bans'
+type Tab = 'general' | 'look' | 'advanced' | 'invite' | 'community' | 'roles' | 'channels' | 'sounds' | 'bans' | 'audit'
 const GROUPS = ['Général', 'Modération', 'Membres', 'Texte', 'Vocal']
 
 function PermEditor({ value, onChange, mine }: { value: api.Perms; onChange: (p: api.Perms) => void; mine: api.Perms }) {
@@ -48,11 +49,15 @@ export default function ServerSettings({
   const p = server.perms
   const tabs: [Tab, string, boolean][] = [
     ['general', 'Général', Boolean(p.manage_server)],
+    ['look', 'Apparence', Boolean(p.manage_server)],
+    ['advanced', 'Modération & limites', Boolean(p.manage_server)],
+    ['invite', 'Invitations', Boolean(p.manage_server)],
     ['community', 'Communauté', Boolean(p.manage_server)],
     ['roles', 'Rôles', Boolean(p.manage_roles)],
     ['channels', 'Salons', Boolean(p.manage_channels)],
     ['sounds', 'Soundboard', Boolean(p.manage_soundboard)],
     ['bans', 'Bannis', Boolean(p.ban_members)],
+    ['audit', 'Journal', Boolean(p.manage_server)],
   ]
   const visible = tabs.filter((t) => t[2])
   const [tab, setTab] = useState<Tab>(visible[0]?.[0] ?? 'general')
@@ -100,8 +105,12 @@ export default function ServerSettings({
   const [cTopic, setCTopic] = useState('')
   const [cSlow, setCSlow] = useState(0)
   const [cRO, setCRO] = useState(false)
+  const [cCat, setCCat] = useState('')
+  const [cNsfw, setCNsfw] = useState(false)
+  const [cLimit, setCLimit] = useState(0)
+  const [cRoles, setCRoles] = useState<string[]>([])
   useEffect(() => {
-    if (ch) { setCName(ch.name); setCTopic(ch.topic); setCSlow(ch.slowmode); setCRO(ch.readonly) }
+    if (ch) { setCName(ch.name); setCTopic(ch.topic); setCSlow(ch.slowmode); setCRO(ch.readonly); setCCat(ch.category ?? ''); setCNsfw(Boolean(ch.nsfw)); setCLimit(ch.userLimit ?? 0); setCRoles(ch.roles ?? []) }
   }, [ch?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   // --- Sons ---
   const [sName, setSName] = useState('')
@@ -248,6 +257,8 @@ export default function ServerSettings({
           </div>
         )}
 
+        {(tab === 'look' || tab === 'advanced' || tab === 'invite' || tab === 'audit') && <ServerAdvanced key={tab} server={server} part={tab} run={run} />}
+
         {tab === 'channels' && (
           <div>
             <label>Salon</label>
@@ -267,8 +278,27 @@ export default function ServerSettings({
                     <label className="perm"><input type="checkbox" checked={cRO} onChange={(e) => setCRO(e.target.checked)} /><span>Lecture seule (seuls les modérateurs écrivent)</span></label>
                   </>
                 )}
+                <label>Catégorie (laisser vide = aucune)</label>
+                <input value={cCat} maxLength={30} onChange={(e) => setCCat(e.target.value)} placeholder="ex : JEUX" />
+                {ch.type === 'text' && <label className="perm"><input type="checkbox" checked={cNsfw} onChange={(e) => setCNsfw(e.target.checked)} /><span>Salon 18+</span></label>}
+                {ch.type === 'voice' && (
+                  <>
+                    <label>Limite de personnes (0 = selon le serveur, max 8)</label>
+                    <input type="number" min={0} max={8} value={cLimit} onChange={(e) => setCLimit(Number(e.target.value))} />
+                  </>
+                )}
+                <label>Salon privé : visible seulement pour ces rôles (aucun coché = visible par tous)</label>
+                <div>
+                  {server.roles.map((r) => (
+                    <label key={r.id} className="perm"><input type="checkbox" checked={cRoles.includes(r.id)} onChange={(e) => setCRoles(e.target.checked ? [...cRoles, r.id] : cRoles.filter((x) => x !== r.id))} /><span>{r.name}</span></label>
+                  ))}
+                </div>
                 <div className="row" style={{ marginTop: 14 }}>
-                  <button onClick={() => void run(() => api.updateChannel(server.id, ch.id, { name: cName, topic: cTopic, ...(ch.type === 'text' ? { slowmode: cSlow, readonly: cRO } : {}) }))}>Enregistrer</button>
+                  <button className="ghost" onClick={() => void run(() => api.moveChannel(server.id, ch.id, 'up'), 'Salon remonté ✅')}>↑ Monter</button>
+                  <button className="ghost" onClick={() => void run(() => api.moveChannel(server.id, ch.id, 'down'), 'Salon descendu ✅')}>↓ Descendre</button>
+                </div>
+                <div className="row" style={{ marginTop: 14 }}>
+                  <button onClick={() => void run(() => api.patchChannelExtra(server.id, ch.id, { name: cName, topic: cTopic, category: cCat, roles: cRoles, ...(ch.type === 'text' ? { slowmode: cSlow, readonly: cRO, nsfw: cNsfw } : { userLimit: cLimit }) }))}>Enregistrer</button>
                   {server.channels.length > 1 && (
                     <button className="danger" onClick={() => { if (confirm(`Supprimer ${ch.name} ?`)) void run(async () => { await api.deleteChannel(server.id, ch.id); setChSel(server.channels.find((c) => c.id !== ch.id)?.id ?? '') }, 'Salon supprimé ✅') }}>Supprimer</button>
                   )}

@@ -3,4 +3,5 @@ const { contextBridge, ipcRenderer } = require('electron')
 contextBridge.exposeInMainWorld('monappDesktop', {
   getSources: () => ipcRenderer.invoke('screen:sources'),
   setSource: (id) => ipcRenderer.invoke('screen:set', id),
+  lastSource: () => ipcRenderer.invoke('screen:last'),
 })

@@ -17,7 +17,12 @@ export type User = {
   frame: string | null
   name_fx: string | null
   title: string | null
+  name_colors?: string[]
+  name_angle?: number
+  name_anim?: boolean
+  name_deco?: NameDeco
 }
+export type NameDeco = { italic?: boolean; underline?: boolean; strike?: boolean; caps?: boolean; lightweight?: boolean; spacing?: number; size?: number }
 export type ProfileLink = { label: string; url: string }
 export type FullProfile = User & {
   location: string
@@ -27,6 +32,13 @@ export type FullProfile = User & {
   banner_fx: string | null
   badges: string[]
   coins?: number
+  card_colors?: string[]
+  card_angle?: number
+  banner_colors?: string[]
+  banner_angle?: number
+  bio_color?: string
+  profile_accent?: string
+  tagline?: string
 }
 
 export const PERM_LIST = [
@@ -56,7 +68,7 @@ export type Perms = Partial<Record<PermKey, boolean>>
 
 export type Role = { id: string; name: string; color: string; hoist: boolean; permissions: Perms; rank: number }
 export type Member = User & { roles: string[]; nick: string | null; joined: number; isOwner: boolean }
-export type Channel = { id: string; name: string; type: 'text' | 'voice'; topic: string; slowmode: number; readonly: boolean }
+export type Channel = { id: string; name: string; type: 'text' | 'voice'; topic: string; slowmode: number; readonly: boolean; category?: string; nsfw?: boolean; userLimit?: number; roles?: string[] }
 export type Community = { enabled: boolean; rules: string; welcome: string; requireAccept: boolean; public: boolean }
 export type Sound = { id: string; name: string; emoji: string; url: string }
 export type VoiceParticipant = {
@@ -68,7 +80,16 @@ export type VoiceParticipant = {
   screenStreamId: string | null
   recording: boolean
 }
+export type ServerSettings = {
+  autoRole: string | null; welcomeChannel: string | null; joinMessages: boolean; joinText: string; minMemberMinutes: number
+  bannedWords: string[]; blockLinks: boolean; allowGifs: boolean; maxMessageLength: number; retentionDays: number
+  maxMembers: number; voiceLimit: number; spamPer5s: number; tags: string[]; language: string
+  colors: string[]; colorAngle: number; bannerColors: string[]; bannerAngle: number
+  inviteMaxUses: number; inviteExpiresHours: number; defaultSlowmode: number; motto: string
+}
 export type ServerInfo = {
+  settings?: Partial<ServerSettings>
+  inviteInfo?: { uses: number; created: number }
   id: string
   name: string
   description: string
@@ -312,6 +333,8 @@ export type Message = {
   content: string
   image_url: string | null
   clip_url: string | null
+  gif_url?: string | null
+  system?: boolean
   created: number
   reactions: Record<string, string[]>
 }
@@ -326,8 +349,8 @@ export async function listMessages(channelId: string, before?: string) {
   )
   return { messages: r.messages.map(fixMessage), hasMore: r.hasMore }
 }
-export async function sendMessage(channelId: string, content: string, image: string | null) {
-  const r = await call<{ message: Message }>('POST', `/channels/${channelId}/messages`, { content, image })
+export async function sendMessage(channelId: string, content: string, image: string | null, gif?: string | null) {
+  const r = await call<{ message: Message }>('POST', `/channels/${channelId}/messages`, { content, image, gif: gif || undefined })
   return fixMessage(r.message)
 }
 export const deleteMessage = (channelId: string, messageId: string) =>
@@ -424,3 +447,13 @@ export async function googleFlow(opts: { link?: boolean; onWait?: () => void } =
   }
   throw new Error('Temps écoulé : recommence la connexion Google.')
 }
+
+// ---------- Réglages avancés du serveur, journal, GIFs ----------
+export const saveSettings = (serverId: string, patch: Partial<ServerSettings>) => srv(call('PATCH', `/servers/${serverId}/settings`, patch))
+export const moveChannel = (serverId: string, channelId: string, dir: 'up' | 'down') => srv(call('POST', `/servers/${serverId}/channels/${channelId}/move`, { dir }))
+export const patchChannelExtra = (serverId: string, channelId: string, patch: Partial<Pick<Channel, 'category' | 'nsfw' | 'userLimit' | 'roles' | 'name' | 'topic' | 'slowmode' | 'readonly'>>) =>
+  srv(call('PATCH', `/servers/${serverId}/channels/${channelId}`, patch))
+export type AuditEntry = { id: string; at: number; by: string; by_name: string; text: string }
+export const listAudit = async (serverId: string) => (await call<{ audit: AuditEntry[] }>('GET', `/servers/${serverId}/audit`)).audit
+export type Gif = { id: string; url: string; preview: string; w: number; h: number }
+export const searchGifs = (q: string) => call<{ enabled: boolean; gifs: Gif[] }>('GET', '/gifs' + (q ? `?q=${encodeURIComponent(q)}` : ''))

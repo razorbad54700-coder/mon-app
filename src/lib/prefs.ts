@@ -39,7 +39,7 @@ export const defaults: Prefs = {
   outputVolume: 100,
   soundboardVolume: 70,
   screenPreset: '1080p60',
-  screenAudio: true,
+  screenAudio: false, // le son du PC contient la voix des autres : les autres s'entendraient en écho
 }
 
 const KEY = 'monapp.prefs'

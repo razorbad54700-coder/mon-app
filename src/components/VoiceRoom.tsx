@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import * as api from '../lib/api'
 import Avatar from './Avatar'
-import { fxClass, nameStyle } from '../lib/nameStyle'
+import { fxClass, styleOf } from '../lib/nameStyle'
+import Icon from './Icon'
 import { canShareScreen, discardClip, joinVoice, leaveVoice, startClip, startScreen, stopClip, stopScreen, toggleCamera, toggleDeafen, toggleMute, useVoice } from '../lib/voice'
 import { BUILTIN } from '../lib/sounds'
 
@@ -73,7 +74,7 @@ export default function VoiceRoom({
 
   return (
     <div className="chat-wrap">
-      <div className="chat-head">🔊 {channel.name}</div>
+      <div className="chat-head"><Icon name="speaker" size={22} /><span>{channel.name}</span></div>
       {v.error && <div className="banner">{v.error}</div>}
 
       <div className="voice-grid">
@@ -88,7 +89,7 @@ export default function VoiceRoom({
           return (
             <div key={'s' + p.userId} className="tile screen">
               <Video stream={(p.userId === me.id ? v.localScreen : v.screens[p.userId]) as MediaStream} />
-              <div className="tile-name">🖥 {p.userId === me.id ? 'Ton écran' : `Écran de ${m ? api.displayName(m) : '…'}`}</div>
+              <div className="tile-name"><Icon name="screen" size={14} /> {p.userId === me.id ? 'Ton écran' : `Écran de ${m ? api.displayName(m) : '…'}`}</div>
             </div>
           )
         })}
@@ -105,8 +106,8 @@ export default function VoiceRoom({
                 <Avatar url={(p.userId === me.id ? me.avatar_url : m?.avatar_url) ?? null} name={name} size={84} frame={p.userId === me.id ? me.frame : m?.frame} />
               )}
               <div className="tile-name">
-                <span className={fxClass(m?.name_fx)} style={m ? nameStyle(m.name_color, m.name_font, m.name_effect) : undefined}>{m ? api.displayName(m) : name}</span>
-                {p.deafened ? ' 🎧✕' : p.muted ? ' 🔇' : ''}{p.screen ? ' 🖥' : ''}{p.recording ? ' 🔴' : ''}
+                <span className={fxClass(m?.name_fx)} style={m ? styleOf(m) : undefined}>{m ? api.displayName(m) : name}</span>
+                {p.deafened ? <Icon name="headphonesoff" size={14} /> : p.muted ? <Icon name="micoff" size={14} /> : null}{p.screen && <Icon name="screen" size={14} />}{p.recording && <Icon name="record" size={14} />}
               </div>
             </div>
           )
@@ -123,55 +124,29 @@ export default function VoiceRoom({
       {clipMsg && <div className="banner" onClick={() => setClipMsg(null)}>{clipMsg}</div>}
       <div className="voice-controls">
         {!inRoom ? (
-          <button disabled={v.connecting} onClick={() => void joinVoice(channel.id, me.id)}>
-            {v.connecting ? 'Connexion…' : v.channelId ? 'Changer pour ce salon' : '🔊 Rejoindre le vocal'}
+          <button className="vbtn join" disabled={v.connecting} onClick={() => void joinVoice(channel.id, me.id)}>
+            <Icon name="speaker" size={20} /> {v.connecting ? 'Connexion…' : v.channelId ? 'Changer pour ce salon' : 'Rejoindre le vocal'}
           </button>
         ) : (
           <>
-            <button className={v.muted ? 'danger' : 'ghost'} onClick={toggleMute}>{v.muted ? '🔇 Micro coupé' : '🎤 Micro'}</button>
-            <button className={v.deafened ? 'danger' : 'ghost'} onClick={toggleDeafen}>{v.deafened ? '🎧 Sourdine activée' : '🎧 Sourdine'}</button>
-            <button className={v.camera ? '' : 'ghost'} onClick={() => void toggleCamera()}>{v.camera ? '📷 Caméra activée' : '📷 Caméra'}</button>
-            {perms.screen_share && canShareScreen() && (
+            <button className={'vbtn' + (v.muted ? ' off' : '')} title={v.muted ? 'Réactiver le micro' : 'Couper le micro'} onClick={toggleMute}><Icon name={v.muted ? 'micoff' : 'mic'} size={22} /></button>
+            <button className={'vbtn' + (v.deafened ? ' off' : '')} title={v.deafened ? 'Réactiver le son' : 'Couper le son (sourdine)'} onClick={toggleDeafen}><Icon name={v.deafened ? 'headphonesoff' : 'headphones'} size={22} /></button>
+            <button className={'vbtn' + (v.camera ? ' on' : '')} title={v.camera ? 'Éteindre la caméra' : 'Allumer la caméra'} onClick={() => void toggleCamera()}><Icon name="camera" size={22} /></button>
+            {perms.screen_share && (
               v.screen
-                ? <button onClick={stopScreen}>🖥 Arrêter le partage</button>
-                : <button className="ghost" onClick={() => (desktop() ? setPicker(true) : void startScreen())}>🖥 Partager l&apos;écran</button>
+                ? <button className="vbtn on" title="Arrêter le partage d'écran" onClick={stopScreen}><Icon name="screen" size={22} /></button>
+                : <button className="vbtn" onClick={() => (desktop() ? setPicker(true) : void startScreen())} title="Partager ton écran ou une fenêtre"><Icon name="screen" size={22} /></button>
             )}
             {perms.create_clips && (
               v.recording
-                ? <button className="danger" onClick={stopClip}>⏹ Arrêter le clip</button>
-                : <button className="ghost" title="Enregistre jusqu'à 60 s de ton écran (ou caméra) + les voix" onClick={startClip}>🔴 Clip</button>
+                ? <button className="vbtn rec" title="Arrêter le clip" onClick={stopClip}><Icon name="stop" size={20} /></button>
+                : <button className="vbtn" title="Clip : enregistre jusqu'à 60 s de ton écran (ou caméra) + les voix" onClick={startClip}><Icon name="record" size={22} /></button>
             )}
-            {perms.use_soundboard && <button className={board ? '' : 'ghost'} onClick={() => setBoard(!board)}>🔊 Sons</button>}
-            <button className="danger" onClick={() => void leaveVoice()}>📞 Quitter</button>
+            {perms.use_soundboard && <button className={'vbtn' + (board ? ' on' : '')} title="Soundboard" onClick={() => setBoard(!board)}><Icon name="volume" size={22} /></button>}
+            <button className="vbtn leave" title="Quitter le vocal" onClick={() => void leaveVoice()}><Icon name="phoneoff" size={22} /></button>
           </>
         )}
       </div>
-      {picker && <ScreenPicker onClose={() => setPicker(false)} onPick={async (id) => { await desktop()?.setSource(id); setPicker(false); void startScreen() }} />}
-      {v.clip && (
-        <div className="overlay">
-          <div className="card settings">
-            <h1>Ton clip</h1>
-            <video className="msg-clip" style={{ maxWidth: '100%' }} src={v.clip.url} controls />
-            <label>Légende (facultatif)</label>
-            <input value={caption} maxLength={200} onChange={(e) => setCaption(e.target.value)} />
-            <label>Envoyer dans</label>
-            <select value={target || textChannels[0]?.id} onChange={(e) => setTarget(e.target.value)}>
-              {textChannels.map((c) => <option key={c.id} value={c.id}># {c.name}</option>)}
-            </select>
-            {clipMsg && <div className="error">{clipMsg}</div>}
-            <div className="row" style={{ marginTop: 14 }}>
-              <button disabled={sending || !textChannels.length} onClick={async () => {
-                setSending(true)
-                try { await api.uploadClip(target || textChannels[0].id, v.clip!.blob, caption); setCaption(''); setClipMsg(null); discardClip() }
-                catch (e) { setClipMsg(e instanceof Error ? e.message : 'Erreur') }
-                setSending(false)
-              }}>{sending ? 'Envoi…' : 'Envoyer'}</button>
-              <a href={v.clip.url} download="clip.webm"><button type="button" className="ghost">Télécharger</button></a>
-              <button type="button" className="danger" onClick={discardClip}>Jeter</button>
-            </div>
-          </div>
-        </div>
-      )}
       {picker && <ScreenPicker onClose={() => setPicker(false)} onPick={async (id) => { await desktop()?.setSource(id); setPicker(false); void startScreen() }} />}
       {v.clip && (
         <div className="overlay">

@@ -11,7 +11,8 @@ import MemberCard from '../components/MemberCard'
 import { playMessageSound } from '../lib/sounds'
 import { subscribe } from '../lib/events'
 import { leaveVoice, toggleDeafen, toggleMute, useVoice } from '../lib/voice'
-import { STATUSES, fxClass, nameStyle, statusLabel } from '../lib/nameStyle'
+import { STATUSES, fxClass, gradientCss, statusLabel, styleOf } from '../lib/nameStyle'
+import Icon from '../components/Icon'
 
 type View = 'channels' | 'main' | 'members'
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : 'Erreur')
@@ -33,8 +34,11 @@ export default function Home() {
   const [unread, setUnread] = useState<Record<string, number>>({})
   const [openMember, setOpenMember] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const [menu, setMenu] = useState(false)
+  const [pop, setPop] = useState(false)
+  const [closed, setClosed] = useState<Record<string, boolean>>({})
 
-  const server = servers.find((s) => s.id === selId) ?? servers[0] ?? null
+  const server = selId === '__home' ? null : servers.find((s) => s.id === selId) ?? servers[0] ?? null
   const channel = server?.channels.find((c) => c.id === chanId) ?? server?.channels[0] ?? null
   const serverId = server?.id ?? null
   const perms = server?.perms ?? {}
@@ -134,135 +138,166 @@ export default function Home() {
   const opened = members.find((m) => m.id === openMember)
   const totalUnread = Object.values(unread).reduce((a, b) => a + b, 0)
 
+  const q = (id: string) => servers.flatMap((x) => x.channels).find((c) => c.id === id)
+  const callChan = v.channelId ? q(v.channelId) : null
+  const callServer = v.channelId ? servers.find((x) => x.channels.some((c) => c.id === v.channelId)) : null
+  const groups: { name: string; list: api.Channel[] }[] = []
+  for (const c of server?.channels ?? []) {
+    const n = c.category || ''
+    let g = groups.find((x) => x.name === n)
+    if (!g) { g = { name: n, list: [] }; groups.push(g) }
+    g.list.push(c)
+  }
+  groups.sort((x, y) => Number(Boolean(x.name)) - Number(Boolean(y.name)))
+  const col = server?.settings?.colors ?? []
+  const headBg = col.length ? { backgroundImage: gradientCss(col, server?.settings?.colorAngle ?? 135) } : undefined
+
   return (
     <div className="app3" data-view={view}>
       {/* Colonne des serveurs */}
       <nav className="rail">
+        <button className={'rail-btn' + (!server ? ' active' : '')} title="Accueil" onClick={() => { setSelId('__home'); setView('channels'); setOpenMember(null) }}>
+          <Icon name="home" size={24} />
+        </button>
+        <div className="rail-sep" />
         {servers.map((s) => (
           <button
             key={s.id}
             className={'rail-btn' + (s.id === server?.id ? ' active' : '')}
             title={s.name}
-            onClick={() => { setSelId(s.id); setChanId(null); setView('channels'); setOpenMember(null) }}
+            onClick={() => { setSelId(s.id); setChanId(null); setView('channels'); setOpenMember(null); setMenu(false) }}
           >
             {s.icon_url ? <img src={s.icon_url} alt={s.name} className="rail-icon" /> : [...s.name][0]?.toUpperCase()}
+            {s.channels.some((c) => unread[c.id] > 0) && s.id !== server?.id && <span className="badge">•</span>}
           </button>
         ))}
-        <button className="rail-btn add" title="Créer ou rejoindre un serveur" onClick={() => setModal(true)}>+</button>
+        <button className="rail-btn add" title="Créer ou rejoindre un serveur" onClick={() => setModal(true)}><Icon name="plus" size={24} /></button>
       </nav>
 
       {/* Salons */}
       <aside className="chanpanel">
         {server ? (
           <>
-            <div className="panel-head row" style={{ justifyContent: 'space-between' }}>
-              <strong className="ellipsis">{server.name}</strong>
-              {canSettings && <button className="small ghost" title="Paramètres du serveur" onClick={() => setSettings(true)}>⚙</button>}
-            </div>
-            {server.description && <div className="muted">{server.description}</div>}
-
-            {server.invite && (
-              <div className="invite">
-                <div className="muted">Code d&apos;invitation</div>
-                <div className="row">
-                  <code>{server.invite}</code>
-                  <button className="small ghost" onClick={copyInvite}>{copied ? 'Copié ✓' : 'Copier'}</button>
-                  <button className="small ghost" title="Générer un nouveau code" onClick={() => void act(() => api.resetInvite(server.id))}>↻</button>
-                </div>
+            <button className="panel-head" style={headBg} onClick={() => setMenu((x) => !x)}>
+              <span className="ellipsis">{server.name}</span>
+              <Icon name={menu ? 'x' : 'chevron'} size={18} />
+            </button>
+            {menu && (
+              <div className="menu" onClick={() => setMenu(false)}>
+                {server.invite && <button onClick={copyInvite}>{copied ? 'Code copié !' : "Copier le code d'invitation"} <Icon name="copy" size={16} /></button>}
+                {canSettings && <button onClick={() => setSettings(true)}>Paramètres du serveur <Icon name="gear" size={16} /></button>}
+                {perms.manage_channels && <button onClick={() => setNewChannel('')}>Créer un salon <Icon name="plus" size={16} /></button>}
+                {perms.manage_server && <button onClick={() => void act(() => api.resetInvite(server.id))}>Nouveau code d&apos;invitation <Icon name="refresh" size={16} /></button>}
+                {!server.isOwner && <><div className="sep" /><button className="red" onClick={() => { if (confirm(`Quitter « ${server.name} » ?`)) void act(() => api.leaveServer(server.id)) }}>Quitter le serveur <Icon name="logout" size={16} /></button></>}
               </div>
             )}
-
-            <div className="section-title">
-              <span>SALONS</span>
-              {perms.manage_channels && <button className="small ghost" onClick={() => setNewChannel('')}>+</button>}
-            </div>
-            {newChannel !== null && (
-              <form
-                className="row"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  void act(() => api.createChannel(server.id, newChannel, newChannelType))
-                  setNewChannel(null)
-                }}
-              >
-                <input value={newChannel} onChange={(e) => setNewChannel(e.target.value)} placeholder="nom-du-salon" maxLength={32} autoFocus />
-                <select style={{ width: 'auto' }} value={newChannelType} onChange={(e) => setNewChannelType(e.target.value as 'text' | 'voice')}>
-                  <option value="text">Texte</option>
-                  <option value="voice">Vocal</option>
-                </select>
-                <button className="small">OK</button>
-              </form>
-            )}
-            <div className="channels">
-              {server.channels.map((c) => (
-                <div key={c.id}>
-                  <div className={'channel' + (c.id === channel?.id ? ' active' : '')}>
-                    <button className="chan-name" onClick={() => { setChanId(c.id); setView('main'); setUnread((u) => ({ ...u, [c.id]: 0 })) }}>
-                      {c.type === 'voice' ? '🔊' : c.readonly ? '📢' : '#'} {c.name}
-                      {unread[c.id] > 0 && c.id !== channel?.id && <span className="badge">{unread[c.id]}</span>}
+            <div className="panel-scroll">
+              {(server.description || server.settings?.motto) && <div className="panel-desc muted">{server.settings?.motto || server.description}</div>}
+              {newChannel !== null && (
+                <form
+                  className="row"
+                  style={{ margin: '6px 0' }}
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    void act(() => api.createChannel(server.id, newChannel, newChannelType))
+                    setNewChannel(null)
+                  }}
+                >
+                  <input value={newChannel} onChange={(e) => setNewChannel(e.target.value)} placeholder="nom-du-salon" maxLength={32} autoFocus />
+                  <select style={{ width: 'auto' }} value={newChannelType} onChange={(e) => setNewChannelType(e.target.value as 'text' | 'voice')}>
+                    <option value="text">Texte</option>
+                    <option value="voice">Vocal</option>
+                  </select>
+                  <button className="small">OK</button>
+                </form>
+              )}
+              {groups.map((g) => (
+                <div key={g.name || '_'}>
+                  {g.name && (
+                    <button className={'cat' + (closed[g.name] ? ' closed' : '')} onClick={() => setClosed((x) => ({ ...x, [g.name]: !x[g.name] }))}>
+                      <Icon name="chevron" size={12} /> {g.name}
                     </button>
-                  </div>
-                  {c.type === 'voice' &&
-                    (server.voice?.[c.id] ?? []).map((p) => {
-                      const m = members.find((x) => x.id === p.userId)
-                      return (
-                        <div key={p.userId} className={'voice-user' + (v.speaking.includes(p.userId) ? ' speaking' : '')}>
-                          <Avatar url={m?.avatar_url ?? null} name={m?.username ?? '?'} size={22} />
-                          <span className="ellipsis">{m ? api.displayName(m) : '…'}</span>
-                          {p.deafened ? ' 🎧✕' : p.muted ? ' 🔇' : ''}
-                          {p.camera ? ' 📷' : ''}{p.screen ? ' 🖥' : ''}{p.recording ? ' 🔴' : ''}
+                  )}
+                  {!g.name && groups.length > 1 && <div className="section-title"><span>Salons</span></div>}
+                  <div className="channels">
+                    {g.list.filter((c) => !closed[g.name] || c.id === channel?.id).map((c) => (
+                      <div key={c.id}>
+                        <div className={'channel' + (c.id === channel?.id ? ' active' : '')}>
+                          <button className={'chan-name' + (unread[c.id] > 0 && c.id !== channel?.id ? ' unread' : '')} onClick={() => { setChanId(c.id); setView('main'); setUnread((u) => ({ ...u, [c.id]: 0 })) }}>
+                            <Icon name={c.type === 'voice' ? 'speaker' : c.readonly ? 'megaphone' : (c.roles?.length ? 'lock' : 'hash')} size={18} />
+                            <span className="ellipsis" style={{ flex: 1 }}>{c.name}</span>
+                            {unread[c.id] > 0 && c.id !== channel?.id && <span className="badge">{unread[c.id]}</span>}
+                          </button>
                         </div>
-                      )
-                    })}
+                        {c.type === 'voice' &&
+                          (server.voice?.[c.id] ?? []).map((p) => {
+                            const m = members.find((x) => x.id === p.userId)
+                            return (
+                              <div key={p.userId} className={'voice-user' + (v.speaking.includes(p.userId) ? ' speaking' : '')}>
+                                <Avatar url={m?.avatar_url ?? null} name={m?.username ?? '?'} size={22} />
+                                <span className="ellipsis" style={{ flex: 1 }}>{m ? api.displayName(m) : '…'}</span>
+                                {p.deafened ? <Icon name="headphonesoff" size={14} /> : p.muted ? <Icon name="micoff" size={14} /> : null}
+                                {p.camera && <Icon name="camera" size={14} />}{p.screen && <Icon name="screen" size={14} />}{p.recording && <Icon name="record" size={14} />}
+                              </div>
+                            )
+                          })}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               ))}
             </div>
-
-            {!server.isOwner && (
-              <div className="server-actions">
-                <button className="small danger" onClick={() => { if (confirm(`Quitter « ${server.name} » ?`)) void act(() => api.leaveServer(server.id)) }}>Quitter le serveur</button>
-              </div>
-            )}
           </>
         ) : (
-          <div className="empty">
-            <h2>Bienvenue 👋</h2>
-            <p className="muted">Crée ton premier serveur ou rejoins celui d&apos;un ami avec son code d&apos;invitation.</p>
-            <button onClick={() => setModal(true)}>Créer / rejoindre</button>
+          <div className="panel-scroll">
+            <div className="empty">
+              <h2>Bienvenue</h2>
+              <p className="muted">Crée ton premier serveur ou rejoins celui d&apos;un ami avec son code d&apos;invitation.</p>
+              <button onClick={() => setModal(true)}>Créer / rejoindre</button>
+            </div>
+            <Link to="/boutique"><button className="ghost full" style={{ marginTop: 6 }}>Boutique</button></Link>
           </div>
         )}
 
         {/* Barre d'appel */}
         {v.channelId && (
           <div className="callbar">
-            <div className="ellipsis">
-              🟢 Vocal : {servers.flatMap((s) => s.channels).find((c) => c.id === v.channelId)?.name ?? '…'}
-            </div>
+            <div className="state">Vocal connecté</div>
+            <div className="sub ellipsis">{callChan?.name ?? '…'}{callServer ? ` / ${callServer.name}` : ''}</div>
             <div className="row">
-              <button className={'small ' + (v.muted ? 'danger' : 'ghost')} title="Micro" onClick={toggleMute}>{v.muted ? '🔇' : '🎤'}</button>
-              <button className={'small ' + (v.deafened ? 'danger' : 'ghost')} title="Sourdine (couper le son)" onClick={toggleDeafen}>🎧</button>
-              <button className="small danger" title="Quitter le vocal" onClick={() => void leaveVoice()}>📞 Quitter</button>
+              <button className="iconbtn" title="Revenir au salon vocal" onClick={() => { if (callServer) { setSelId(callServer.id); setChanId(v.channelId); setView('main') } }}><Icon name="speaker" size={18} /></button>
+              <span style={{ flex: 1 }} />
+              <button className="iconbtn" title="Quitter le vocal" onClick={() => void leaveVoice()}><Icon name="phoneoff" size={18} /></button>
             </div>
           </div>
         )}
 
-        {/* Ma carte */}
-        <div className="me">
-          <div className="row">
-            <Avatar url={profile.avatar_url} name={profile.username} status={profile.status} size={40} frame={profile.frame} />
-            <div style={{ minWidth: 0 }}>
-              <div className={'ellipsis ' + (fxClass(profile.name_fx) ?? '')} style={nameStyle(profile.name_color, profile.name_font, profile.name_effect)}>{profile.username}</div>
-              <div className="muted ellipsis">{profile.custom_status ? `${profile.custom_status.emoji} ${profile.custom_status.text}` : statusLabel(profile.status)}</div>
+        {/* Panneau utilisateur (en bas, comme Discord) */}
+        <div className="userbar">
+          <button className="who" onClick={() => setPop((x) => !x)} title="Mon profil et mon statut">
+            <Avatar url={profile.avatar_url} name={profile.username} status={profile.status} size={34} frame={profile.frame} />
+            <span style={{ minWidth: 0 }}>
+              <div className={'name ellipsis ' + (fxClass(profile.name_fx) ?? '')} style={styleOf(profile)}>{profile.username}</div>
+              <div className="sub ellipsis">{profile.custom_status ? `${profile.custom_status.emoji} ${profile.custom_status.text}` : statusLabel(profile.status)}</div>
+            </span>
+          </button>
+          <button className={'iconbtn' + (v.muted ? ' on' : '')} title={v.muted ? 'Réactiver le micro' : 'Couper le micro'} onClick={toggleMute} disabled={!v.channelId}><Icon name={v.muted ? 'micoff' : 'mic'} size={20} /></button>
+          <button className={'iconbtn' + (v.deafened ? ' on' : '')} title={v.deafened ? 'Réactiver le son' : 'Couper le son'} onClick={toggleDeafen} disabled={!v.channelId}><Icon name={v.deafened ? 'headphonesoff' : 'headphones'} size={20} /></button>
+          <Link to="/profile"><button className="iconbtn" title="Paramètres utilisateur"><Icon name="gear" size={20} /></button></Link>
+          {pop && (
+            <div className="popover" onClick={() => setPop(false)}>
+              {STATUSES.filter((s) => s.id !== 'offline').map((s) => (
+                <button key={s.id} onClick={() => void update({ status: s.id as api.Status })}>
+                  <span className="stat-dot" style={{ background: s.color }} /> {s.label} {profile.status === s.id && <Icon name="check" size={14} />}
+                </button>
+              ))}
+              <div className="sep" />
+              <Link to="/profile"><button><Icon name="gear" size={16} /> Mon profil</button></Link>
+              <Link to="/boutique"><button><Icon name="coin" size={16} /> Boutique</button></Link>
+              <div className="sep" />
+              <button onClick={() => void logout()}><Icon name="logout" size={16} /> Déconnexion</button>
             </div>
-          </div>
-          <select style={{ marginTop: 8 }} value={profile.status} onChange={(e) => void update({ status: e.target.value as api.Status })}>
-            {STATUSES.filter((s) => s.id !== 'offline').map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-          </select>
-          <div className="row" style={{ marginTop: 8 }}>
-            <Link to="/profile"><button className="small ghost">Réglages</button></Link>
-            <Link to="/boutique"><button className="small">🪙 Boutique</button></Link>
-            <button className="small ghost" onClick={() => void logout()}>Déconnexion</button>
-          </div>
+          )}
         </div>
       </aside>
 
@@ -277,7 +312,15 @@ export default function Home() {
             <ChatView key={channel.id} server={server} channel={channel} me={profile} members={members} onChanged={() => void refreshServers()} />
           )
         ) : (
-          <div className="chat-body"><p className="muted">Choisis ou crée un serveur pour commencer.</p></div>
+          <div className="chat-body">
+            <h2>Bienvenue sur MonApp</h2>
+            <p className="muted">Choisis un serveur à gauche, ou crées-en un avec le bouton +.</p>
+            <div className="row" style={{ marginTop: 12 }}>
+              <button onClick={() => setModal(true)}>Créer / rejoindre un serveur</button>
+              <Link to="/boutique"><button className="ghost">Boutique</button></Link>
+              <Link to="/profile"><button className="ghost">Mon profil</button></Link>
+            </div>
+          </div>
         )}
       </main>
 
@@ -289,7 +332,7 @@ export default function Home() {
               <div className="section-title"><span>{g.label.toUpperCase()} — {g.list.length}</span></div>
               {g.list.map((m) => {
                 const rc = m.roles.map(roleById).filter((r): r is api.Role => Boolean(r?.color)).sort((x, y) => y.rank - x.rank)[0]?.color
-                const css = nameStyle(rc && m.name_color === '#ffffff' && m.name_effect === 'none' ? rc : m.name_color, m.name_font, m.name_effect)
+                const css = styleOf(m, rc)
                 return (
                   <button key={m.id} className={'member' + (m.status === 'offline' ? ' off' : '')} onClick={() => setOpenMember(m.id)}>
                     <Avatar url={m.avatar_url} name={m.username} status={m.status} size={34} frame={m.frame} />

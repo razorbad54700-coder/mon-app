@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom'
 import * as api from '../lib/api'
 import { useAuth } from '../lib/auth'
 import Avatar from '../components/Avatar'
-import { fxClass, nameStyle } from '../lib/nameStyle'
+import Icon from '../components/Icon'
+import { fxClass, styleOf } from '../lib/nameStyle'
 
 type Tab = 'shop' | 'quests' | 'badges' | 'inv'
 const SLOT_LABEL: Record<api.ShopItem['slot'], string> = { frame: 'Cadres d’avatar', banner_fx: 'Effets de bannière', name_fx: 'Effets de pseudo', title: 'Titres' }
@@ -38,21 +39,21 @@ export default function ShopPage() {
     <div className="center" style={{ alignItems: 'start' }}>
       <div className="card wide">
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h1 style={{ margin: 0 }}>🪙 {eco?.coins ?? '…'}</h1>
+          <h1 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}><Icon name="coin" size={28} /> {eco?.coins ?? '…'}</h1>
           <Link to="/"><button className="ghost small">Retour</button></Link>
         </div>
 
         <div className="preview row" style={{ marginTop: 14 }}>
           <Avatar url={profile.avatar_url} name={profile.username} size={64} frame={profile.frame} />
           <div>
-            <div className={fxClass(profile.name_fx)} style={{ fontSize: 20, ...nameStyle(profile.name_color, profile.name_font, profile.name_effect) }}>{profile.username}</div>
+            <div className={fxClass(profile.name_fx)} style={{ fontSize: 20, ...styleOf(profile) }}>{profile.username}</div>
             {profile.title && <span className="title-tag">{profile.title}</span>}
           </div>
         </div>
 
         {eco && (
-          <button className="full" disabled={!eco.daily.canClaim} onClick={() => void run(api.claimDaily, (r: { reward: number }) => `+${r.reward} 🪙 !`)}>
-            {eco.daily.canClaim ? `🎁 Récompense du jour : +${eco.daily.reward} 🪙` : `✅ Récompense récupérée (série : ${eco.daily.streak} jour${eco.daily.streak > 1 ? 's' : ''})`}
+          <button className="full" disabled={!eco.daily.canClaim} onClick={() => void run(api.claimDaily, (r: { reward: number }) => `+${r.reward} pièces !`)}>
+            {eco.daily.canClaim ? `Récompense du jour : +${eco.daily.reward} pièces` : `Récompense récupérée (série : ${eco.daily.streak} jour${eco.daily.streak > 1 ? 's' : ''})`}
           </button>
         )}
 
@@ -73,7 +74,7 @@ export default function ShopPage() {
                     <Preview item={i} name={profile.username} avatar={profile.avatar_url} />
                     <div className="ellipsis" title={i.name}>{i.emoji} {i.name}</div>
                     {owned ? <button className="small ghost" disabled>Possédé</button>
-                      : <button className="small" disabled={eco.coins < i.price} onClick={() => void run(() => api.buyItem(i.id), () => `Acheté : ${i.name} ✅`)}>{i.price} 🪙</button>}
+                      : <button className="small" disabled={eco.coins < i.price} onClick={() => void run(() => api.buyItem(i.id), () => `Acheté : ${i.name} ✅`)}>{i.price} pièces</button>}
                   </div>
                 )
               })}
@@ -87,12 +88,12 @@ export default function ShopPage() {
             {eco.quests.map((q) => (
               <div key={q.id} className="quest">
                 <div className="row" style={{ justifyContent: 'space-between' }}>
-                  <span>{q.label}</span><b>+{q.reward} 🪙</b>
+                  <span>{q.label}</span><b>+{q.reward} pièces</b>
                 </div>
                 <div className="bar"><div style={{ width: `${(q.progress / q.goal) * 100}%` }} /></div>
                 <div className="row" style={{ justifyContent: 'space-between' }}>
                   <span className="muted">{q.progress} / {q.goal}</span>
-                  <button className="small" disabled={q.claimed || q.progress < q.goal} onClick={() => void run(() => api.claimQuest(q.id), (r: { reward: number }) => `+${r.reward} 🪙 !`)}>
+                  <button className="small" disabled={q.claimed || q.progress < q.goal} onClick={() => void run(() => api.claimQuest(q.id), (r: { reward: number }) => `+${r.reward} pièces !`)}>
                     {q.claimed ? 'Récupérée ✅' : 'Récupérer'}
                   </button>
                 </div>
@@ -108,7 +109,7 @@ export default function ShopPage() {
                 <div style={{ fontSize: 34 }}>{b.emoji}</div>
                 <b>{b.name}</b>
                 <span className="muted">{b.desc}</span>
-                <span className="muted">{b.earned ? '✅ Obtenu' : b.bonus ? `Récompense : ${b.bonus} 🪙` : ''}</span>
+                <span className="muted">{b.earned ? '✅ Obtenu' : b.bonus ? `Récompense : ${b.bonus} pièces` : ''}</span>
               </div>
             ))}
           </div>
