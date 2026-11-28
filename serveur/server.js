@@ -203,7 +203,7 @@ function newSession(userId) {
 // ---------- Permissions et rôles ----------
 const PERMS = [
   'administrator', 'manage_server', 'manage_roles', 'manage_channels', 'manage_messages', 'manage_nicknames',
-  'manage_soundboard', 'kick_members', 'ban_members', 'create_invite', 'send_messages', 'attach_files',
+  'manage_soundboard', 'kick_members', 'ban_members', 'moderate_members', 'create_invite', 'send_messages', 'attach_files',
   'add_reactions', 'change_nickname', 'connect', 'speak', 'video', 'screen_share', 'use_soundboard', 'create_clips',
 ]
 const ALL = Object.fromEntries(PERMS.map((p) => [p, true]))
@@ -217,12 +217,15 @@ function cleanPerms(obj) {
   return out
 }
 
+const defAutomod = () => ({ enabled: false, maxMentions: 0, maxCaps: 0, blockInvites: false, repeatLimit: 0, action: 'delete', timeoutMinutes: 5, warnLimit: 0, warnAction: 'timeout', warnMinutes: 60 })
+const defMod = () => ({ warns: [], notes: {}, timeouts: {}, reports: [], lastAuto: {} })
 const mkChannel = (n, type, topic = '') => ({ id: uid(), name: n, type, topic, slowmode: 0, readonly: false, category: '', nsfw: false, userLimit: 0, roles: [] })
 const LANGS = ['fr', 'en', 'es', 'de', 'it', 'pt', 'ja', 'other']
 const defSettings = () => ({
   autoRole: null, welcomeChannel: null, joinMessages: false, joinText: '', minMemberMinutes: 0, bannedWords: [], blockLinks: false,
   allowGifs: true, maxMessageLength: 2000, retentionDays: 0, maxMembers: 500, voiceLimit: 8, spamPer5s: 6, tags: [], language: 'fr',
   colors: [], colorAngle: 135, bannerColors: [], bannerAngle: 135, inviteMaxUses: 0, inviteExpiresHours: 0, defaultSlowmode: 0, motto: '',
+  lockdown: false, minAccountHours: 0, automod: defAutomod(),
 })
 const newMember = (accepted) => ({ roles: [], nick: null, joined: Date.now(), accepted })
 
@@ -247,6 +250,7 @@ function newServer(ownerId, serverName) {
     bans: {},
     sounds: [],
     settings: defSettings(),
+    mod: defMod(),
     audit: [],
     inviteUses: 0,
     inviteCreated: Date.now(),
@@ -266,6 +270,8 @@ function migrate() {
     s.bans ??= {}
     s.sounds ??= []
     s.settings = { ...defSettings(), ...(s.settings || {}) }
+    s.settings.automod = { ...defAutomod(), ...(s.settings.automod || {}) }
+    s.mod = { ...defMod(), ...(s.mod || {}) }
     s.audit ??= []
     s.inviteUses ??= 0
     s.inviteCreated ??= s.created
@@ -279,7 +285,7 @@ function migrate() {
         if (!adminRole) {
           adminRole = {
             id: uid(), name: 'Admin', color: '#f0b232', hoist: true,
-            permissions: cleanPerms({ manage_channels: true, manage_messages: true, manage_nicknames: true, manage_soundboard: true, kick_members: true, ban_members: true, create_invite: true }),
+            permissions: cleanPerms({ manage_channels: true, moderate_members: true, manage_messages: true, manage_nicknames: true, manage_soundboard: true, kick_members: true, ban_members: true, create_invite: true }),
           }
           s.roles.push(adminRole)
         }
@@ -361,6 +367,78 @@ const canSee = (s, userId, ch) => {
   const m = s.members[userId]
   return Boolean(m && m.roles.some((r) => ch.roles.includes(r)))
 }
+const isMod = (s, id) => has(s, id, 'manage_messages') || has(s, id, 'moderate_members')
+function timeoutLeft(s, id) {
+  const t = s.mod.timeouts[id]
+  if (!t) return 0
+  if (t <= Date.now()) { delete s.mod.timeouts[id]; return 0 }
+  return t - Date.now()
+}
+function noticeTo(id, text) { for (const c of clients) if (c.userId === id) push(c, 'notice', { text }) }
+const fmtDur = (ms) => { const m = Math.ceil(ms / 60000); return m >= 1440 ? `${Math.round(m / 1440)} j` : m >= 60 ? `${Math.round(m / 60)} h` : `${m} min` }
+function applyTimeout(s, target, minutes, byName, reason) {
+  if (minutes > 0) {
+    s.mod.timeouts[target] = Date.now() + minutes * 60000
+    noticeTo(target, `Tu es en pause sur « ${s.name} » pendant ${fmtDur(minutes * 60000)}${reason ? ` (${reason})` : ''}.`)
+    audit(s, null, `${byName} a mis ${db.users[target]?.username ?? '?'} en pause ${fmtDur(minutes * 60000)}${reason ? ` — ${reason}` : ''}`)
+  } else {
+    delete s.mod.timeouts[target]
+    audit(s, null, `${byName} a levé la pause de ${db.users[target]?.username ?? '?'}`)
+  }
+  save()
+  broadcast(s, 'refresh', {})
+}
+function addWarn(s, target, byId, byName, reason) {
+  s.mod.warns.push({ id: uid(), user: target, by: byId, byName, reason, at: Date.now() })
+  if (s.mod.warns.length > 1000) s.mod.warns.shift()
+  audit(s, byId, `${byName} a averti ${db.users[target]?.username ?? '?'} : ${reason}`)
+  noticeTo(target, `Avertissement sur « ${s.name} » : ${reason}`)
+  const am = s.settings.automod
+  if (am.warnLimit > 0 && !isMod(s, target) && s.owner !== target) {
+    const since = s.mod.lastAuto[target] || 0
+    const n = s.mod.warns.filter((w) => w.user === target && w.at > since).length
+    if (n >= am.warnLimit) {
+      s.mod.lastAuto[target] = Date.now()
+      const tn = db.users[target]?.username ?? '?'
+      if (am.warnAction === 'timeout') applyTimeout(s, target, am.warnMinutes, 'Automod', `${n} avertissements`)
+      else if (am.warnAction === 'kick') {
+        delete s.members[target]; leaveVoice(target)
+        audit(s, null, `Automod : ${tn} exclu (${n} avertissements)`)
+        broadcast(s, 'refresh', {}, [target])
+      } else {
+        s.bans[target] = { reason: `${n} avertissements`, by: null, at: Date.now(), until: null }
+        delete s.members[target]; leaveVoice(target)
+        audit(s, null, `Automod : ${tn} banni (${n} avertissements)`)
+        broadcast(s, 'refresh', {}, [target])
+      }
+    }
+  }
+  save()
+}
+const recent = new Map()
+function automodCheck(s, user, content) {
+  const am = s.settings.automod
+  if (!am.enabled || isMod(s, user.id) || s.owner === user.id) return
+  let why = null
+  const mentions = (content.match(/<@[\w-]{8,40}>|@everyone\b/g) || []).length
+  if (am.maxMentions > 0 && mentions >= am.maxMentions) why = `trop de mentions (${am.maxMentions} max)`
+  if (!why && am.maxCaps > 0) {
+    const letters = content.replace(/[^\p{L}]/gu, '')
+    if (letters.length >= 10 && (letters.replace(/[^\p{Lu}]/gu, '').length * 100) / letters.length > am.maxCaps) why = 'trop de majuscules'
+  }
+  if (!why && am.blockInvites && /discord\.gg\/|discord(app)?\.com\/invite\//i.test(content)) why = "les liens d'invitation sont interdits"
+  const key = `${s.id}:${user.id}`
+  const now = Date.now()
+  const list = (recent.get(key) || []).filter((x) => now - x.t < 30000)
+  if (!why && am.repeatLimit > 0 && content.trim()) {
+    const same = list.filter((x) => x.text === content.trim().toLowerCase()).length
+    if (same + 1 >= am.repeatLimit) why = 'message répété trop souvent'
+  }
+  if (!why) { list.push({ t: now, text: content.trim().toLowerCase() }); recent.set(key, list); return }
+  if (am.action === 'warn') addWarn(s, user.id, null, 'Automod', `Message bloqué : ${why}`)
+  else if (am.action === 'timeout') applyTimeout(s, user.id, am.timeoutMinutes, 'Automod', why)
+  throw bad(`Message bloqué par l'automod : ${why}.`)
+}
 function audit(s, by, text) {
   s.audit.push({ id: uid(), at: Date.now(), by, text: String(text).slice(0, 200) })
   while (s.audit.length > 300) s.audit.shift()
@@ -379,6 +457,9 @@ function serverView(s, user) {
     invite: perms.create_invite ? s.invite : null,
     channels: s.channels.filter((c) => canSee(s, user.id, c)),
     settings: perms.manage_server ? s.settings : (({ tags, language, colors, colorAngle, bannerColors, bannerAngle, maxMessageLength, allowGifs, motto }) => ({ tags, language, colors, colorAngle, bannerColors, bannerAngle, maxMessageLength, allowGifs, motto }))(s.settings),
+    lockdown: Boolean(s.settings.lockdown),
+    myTimeoutUntil: timeoutLeft(s, user.id) ? s.mod.timeouts[user.id] : null,
+    reportsOpen: isMod(s, user.id) ? s.mod.reports.filter((r) => r.status === 'open').length : 0,
     inviteInfo: perms.manage_server ? { uses: s.inviteUses, created: s.inviteCreated } : undefined,
     roles: s.roles.map((r) => ({ id: r.id, name: r.name, color: r.color, hoist: r.hoist, permissions: r.permissions, rank: rankOf(s, r.id) })),
     everyone: perms.manage_roles || perms.manage_server ? s.everyone : undefined,
@@ -394,7 +475,7 @@ function serverView(s, user) {
 function memberView(s, id, viewerId) {
   const u = db.users[id]
   const m = s.members[id]
-  return { ...pub(u, id === viewerId), roles: m.roles, nick: m.nick, joined: m.joined, isOwner: s.owner === id }
+  return { ...pub(u, id === viewerId), roles: m.roles, nick: m.nick, joined: m.joined, isOwner: s.owner === id, timeoutUntil: timeoutLeft(s, id) ? s.mod.timeouts[id] : null }
 }
 
 // ---------- Temps réel (Server-Sent Events) ----------
@@ -560,6 +641,10 @@ function checkCanPost(s, user, channel, extra, content = '', isGif = false) {
   need(s, user, 'send_messages')
   if (extra) need(s, user, extra)
   const st = s.settings
+  const tl = timeoutLeft(s, user.id)
+  if (tl > 0) throw forbidden(`Tu es en pause encore ${fmtDur(tl)} : tu ne peux pas écrire.`)
+  if (st.lockdown && !isMod(s, user.id)) throw forbidden('Le serveur est verrouillé par les modérateurs pour le moment.')
+  automodCheck(s, user, content)
   if (!has(s, user.id, 'manage_messages')) {
     const waitMin = st.minMemberMinutes - (Date.now() - s.members[user.id].joined) / 60000
     if (waitMin > 0) throw forbidden(`Les nouveaux membres doivent attendre encore ${Math.ceil(waitMin)} min avant d'écrire.`)
@@ -850,7 +935,7 @@ async function route(req, res) {
   let m
 
   // ===== Public =====
-  if (p === '/api/ping' && method === 'GET') return send(res, 200, { ok: true, app: 'MonApp', version: 8, signupCode: Boolean(config.codeInscription), google: Boolean(config.googleClientId) })
+  if (p === '/api/ping' && method === 'GET') return send(res, 200, { ok: true, app: 'MonApp', version: 9, signupCode: Boolean(config.codeInscription), google: Boolean(config.googleClientId) })
 
   if ((m = /^\/api\/avatar\/([\w-]+)$/.exec(p)) && method === 'GET') return serveDataUrl(res, db.users[m[1]]?.avatar)
   if ((m = /^\/api\/banner\/([\w-]+)$/.exec(p)) && method === 'GET') return serveDataUrl(res, db.users[m[1]]?.banner)
@@ -1183,7 +1268,11 @@ async function route(req, res) {
   }
 
   function joinServer(s) {
-    if (s.bans[user.id]) throw forbidden('Tu as été banni de ce serveur.')
+    const bn = s.bans[user.id]
+    if (bn && bn.until && bn.until < Date.now()) delete s.bans[user.id]
+    else if (bn) throw forbidden(bn.until ? `Tu es banni de ce serveur jusqu'au ${new Date(bn.until).toLocaleString('fr-FR')}.` : 'Tu as été banni de ce serveur.')
+    if (!s.members[user.id] && s.settings.minAccountHours > 0 && Date.now() - (user.created || 0) < s.settings.minAccountHours * 3600e3)
+      throw forbidden(`Ton compte est trop récent pour rejoindre ce serveur (${s.settings.minAccountHours} h minimum).`)
     if (!s.members[user.id]) {
       if (Object.keys(s.members).length >= s.settings.maxMembers) throw bad('Ce serveur est plein.')
       s.members[user.id] = newMember(!(s.community.enabled && s.community.requireAccept))
@@ -1343,6 +1432,7 @@ async function route(req, res) {
     if (method === 'DELETE') {
       need(s, user, 'kick_members')
       if (!s.members[target] || target === user.id || !canActOn(s, user.id, target)) throw forbidden("Tu ne peux pas exclure ce membre.")
+      audit(s, user.id, `${user.username} a exclu ${db.users[target]?.username ?? '?'}`)
       delete s.members[target]
       leaveVoice(target)
       save()
@@ -1357,7 +1447,10 @@ async function route(req, res) {
     need(s, user, 'ban_members')
     if (!s.members[target] || target === user.id || !canActOn(s, user.id, target)) throw forbidden('Tu ne peux pas bannir ce membre.')
     const b = await readBody(req)
-    s.bans[target] = { reason: freeText(b.reason, 200, 'Raison'), by: user.id, at: Date.now() }
+    const hrs = Number(b.hours || 0)
+    if (!Number.isFinite(hrs) || hrs < 0 || hrs > 8760) throw bad('Durée : 0 (définitif) à 8760 heures.')
+    s.bans[target] = { reason: freeText(b.reason, 200, 'Raison'), by: user.id, at: Date.now(), until: hrs ? Date.now() + hrs * 3600e3 : null }
+    audit(s, user.id, `${user.username} a banni ${db.users[target]?.username ?? '?'}${hrs ? ` (${hrs} h)` : ''}${b.reason ? ` — ${String(b.reason).slice(0, 100)}` : ''}`)
     delete s.members[target]
     leaveVoice(target)
     save()
@@ -1384,10 +1477,143 @@ async function route(req, res) {
     return send(res, 200, { ok: true })
   }
 
+  // ===== Modération avancée =====
+  if ((m = /^\/api\/servers\/([\w-]+)\/members\/([\w-]+)\/(timeout|warn|mod|notes)$/.exec(p))) {
+    const s = serverFor(user, m[1])
+    const target = m[2], what = m[3]
+    need(s, user, 'moderate_members')
+    if (!s.members[target]) throw new HttpError(404, 'Membre introuvable.')
+    if (what === 'mod' && method === 'GET') {
+      return send(res, 200, {
+        warns: s.mod.warns.filter((w) => w.user === target).slice(-50).reverse(),
+        notes: (s.mod.notes[target] || []).slice().reverse(),
+        timeoutUntil: timeoutLeft(s, target) ? s.mod.timeouts[target] : null,
+      })
+    }
+    if (method !== 'POST') throw new HttpError(404, 'Route inconnue.')
+    if (target === user.id || !canActOn(s, user.id, target)) throw forbidden('Tu ne peux pas modérer ce membre.')
+    const b = await readBody(req)
+    if (what === 'timeout') {
+      const mins = Number(b.minutes)
+      if (!Number.isInteger(mins) || mins < 0 || mins > 40320) throw bad('Durée : 0 (lever la pause) à 40320 minutes (28 jours).')
+      applyTimeout(s, target, mins, user.username, freeText(b.reason, 100, 'Raison'))
+    } else if (what === 'warn') {
+      const reason = freeText(b.reason, 200, 'Raison').trim()
+      if (!reason) throw bad("Écris la raison de l'avertissement.")
+      addWarn(s, target, user.id, user.username, reason)
+    } else {
+      const text = freeText(b.text, 300, 'Note').trim()
+      if (!text) throw bad('Note vide.')
+      const list = (s.mod.notes[target] ||= [])
+      list.push({ id: uid(), by: user.username, text, at: Date.now() })
+      if (list.length > 50) list.shift()
+      save()
+    }
+    return send(res, 200, { ok: true })
+  }
+  if ((m = /^\/api\/servers\/([\w-]+)\/members\/([\w-]+)\/(warns|notes)\/([\w-]+)$/.exec(p)) && method === 'DELETE') {
+    const s = serverFor(user, m[1])
+    need(s, user, 'moderate_members')
+    if (m[3] === 'warns') s.mod.warns = s.mod.warns.filter((w) => !(w.id === m[4] && w.user === m[2]))
+    else if (s.mod.notes[m[2]]) s.mod.notes[m[2]] = s.mod.notes[m[2]].filter((n) => n.id !== m[4])
+    save()
+    return send(res, 200, { ok: true })
+  }
+
+  if ((m = /^\/api\/servers\/([\w-]+)\/lockdown$/.exec(p)) && method === 'POST') {
+    const s = serverFor(user, m[1])
+    if (!has(s, user.id, 'moderate_members') && !has(s, user.id, 'manage_server')) throw forbidden()
+    const b = await readBody(req)
+    s.settings.lockdown = Boolean(b.on)
+    audit(s, user.id, `${user.username} a ${s.settings.lockdown ? 'verrouillé' : 'déverrouillé'} le serveur`)
+    save()
+    broadcast(s, 'refresh', {})
+    if (s.settings.lockdown) for (const id of Object.keys(s.members)) if (id !== user.id && !isMod(s, id)) noticeTo(id, `« ${s.name} » est verrouillé par les modérateurs.`)
+    return send(res, 200, { lockdown: s.settings.lockdown })
+  }
+
+  // signalements
+  if ((m = /^\/api\/channels\/([\w-]+)\/messages\/([\w-]+)\/report$/.exec(p)) && method === 'POST') {
+    const s = findChannelServer(user, m[1])
+    requireAccepted(s, user)
+    const msg = (msgs[m[1]] || []).find((x) => x.id === m[2])
+    if (!msg) throw new HttpError(404, 'Message introuvable.')
+    if (msg.author === user.id) throw bad('Tu ne peux pas signaler ton propre message.')
+    if (s.mod.reports.some((r) => r.msgId === msg.id && r.reporter === user.id)) throw bad('Tu as déjà signalé ce message.')
+    if (s.mod.reports.filter((r) => r.status === 'open').length >= 200) throw bad('Trop de signalements en attente sur ce serveur.')
+    const b = await readBody(req)
+    const reason = freeText(b.reason, 200, 'Raison').trim() || 'Aucune raison donnée'
+    s.mod.reports.push({
+      id: uid(), channelId: m[1], channelName: channelOf(s, m[1])?.name || '', msgId: msg.id, reporter: user.id, reporterName: user.username,
+      author: msg.author, authorName: db.users[msg.author]?.username || '?', text: (msg.content || (msg.image ? '[image]' : msg.gif ? '[GIF]' : '[clip]')).slice(0, 300),
+      reason, at: Date.now(), status: 'open',
+    })
+    if (s.mod.reports.length > 500) s.mod.reports.shift()
+    save()
+    for (const id of Object.keys(s.members)) if (isMod(s, id)) noticeTo(id, `Nouveau signalement sur « ${s.name} ».`)
+    broadcast(s, 'refresh', {})
+    return send(res, 200, { ok: true })
+  }
+  if ((m = /^\/api\/servers\/([\w-]+)\/reports$/.exec(p)) && method === 'GET') {
+    const s = serverFor(user, m[1])
+    if (!isMod(s, user.id)) throw forbidden()
+    const st = url.searchParams.get('status') || 'open'
+    return send(res, 200, { reports: s.mod.reports.filter((r) => st === 'all' || r.status === st).slice(-100).reverse() })
+  }
+  if ((m = /^\/api\/servers\/([\w-]+)\/reports\/([\w-]+)$/.exec(p)) && method === 'POST') {
+    const s = serverFor(user, m[1])
+    if (!isMod(s, user.id)) throw forbidden()
+    const r = s.mod.reports.find((x) => x.id === m[2])
+    if (!r) throw new HttpError(404, 'Signalement introuvable.')
+    const b = await readBody(req)
+    if (!['resolve', 'dismiss', 'delete'].includes(b.action)) throw bad('Action inconnue.')
+    if (b.action === 'delete') {
+      need(s, user, 'manage_messages')
+      const list = msgs[r.channelId] || []
+      const i = list.findIndex((x) => x.id === r.msgId)
+      if (i >= 0) {
+        if (list[i].author === s.owner && user.id !== s.owner) throw forbidden()
+        const [gone] = list.splice(i, 1)
+        removeMessageFiles(gone)
+        saveMsgs()
+        broadcast(s, 'message_deleted', { channelId: r.channelId, id: r.msgId })
+      }
+    }
+    r.status = b.action === 'dismiss' ? 'dismissed' : 'resolved'
+    r.by = user.username
+    audit(s, user.id, `${user.username} a traité un signalement (${b.action === 'delete' ? 'message supprimé' : r.status === 'dismissed' ? 'rejeté' : 'résolu'})`)
+    save()
+    broadcast(s, 'refresh', {})
+    return send(res, 200, { ok: true })
+  }
+
+  // suppression en masse
+  if ((m = /^\/api\/channels\/([\w-]+)\/purge$/.exec(p)) && method === 'POST') {
+    const s = findChannelServer(user, m[1])
+    need(s, user, 'manage_messages')
+    const b = await readBody(req)
+    const count = Number(b.count)
+    if (!Number.isInteger(count) || count < 1 || count > 100) throw bad('Nombre de messages : 1 à 100.')
+    const list = msgs[m[1]] || []
+    const gone = []
+    for (let i = list.length - 1; i >= 0 && gone.length < count; i--) {
+      const x = list[i]
+      if (b.userId && x.author !== b.userId) continue
+      if (x.author === s.owner && user.id !== s.owner) continue
+      gone.push(...list.splice(i, 1))
+    }
+    gone.forEach(removeMessageFiles)
+    saveMsgs()
+    for (const x of gone) broadcast(s, 'message_deleted', { channelId: m[1], id: x.id })
+    audit(s, user.id, `${user.username} a supprimé ${gone.length} message(s) dans #${channelOf(s, m[1])?.name}`)
+    save()
+    return send(res, 200, { deleted: gone.length })
+  }
+
   if ((m = /^\/api\/servers\/([\w-]+)\/bans$/.exec(p)) && method === 'GET') {
     const s = serverFor(user, m[1])
     need(s, user, 'ban_members')
-    const bans = Object.entries(s.bans).map(([id, b]) => ({ userId: id, username: db.users[id]?.username ?? '?', reason: b.reason, at: b.at }))
+    const bans = Object.entries(s.bans).map(([id, b]) => ({ userId: id, username: db.users[id]?.username ?? '?', reason: b.reason, at: b.at, until: b.until || null }))
     return send(res, 200, { bans })
   }
   if ((m = /^\/api\/servers\/([\w-]+)\/bans\/([\w-]+)$/.exec(p)) && method === 'DELETE') {
@@ -1603,6 +1829,22 @@ async function route(req, res) {
     if (b.colorAngle !== undefined) st.colorAngle = angle(b.colorAngle, 'Angle')
     if (b.bannerColors !== undefined) st.bannerColors = colorList(b.bannerColors, 3, 'Couleurs de bannière')
     if (b.bannerAngle !== undefined) st.bannerAngle = angle(b.bannerAngle, 'Angle de bannière')
+    if (b.lockdown !== undefined) st.lockdown = Boolean(b.lockdown)
+    if (b.minAccountHours !== undefined) st.minAccountHours = int(b.minAccountHours, 0, 8760, 'Ancienneté du compte (h)')
+    if (b.automod !== undefined) {
+      const a = b.automod || {}
+      const am = st.automod
+      if (a.enabled !== undefined) am.enabled = Boolean(a.enabled)
+      if (a.maxMentions !== undefined) am.maxMentions = int(a.maxMentions, 0, 50, 'Mentions max')
+      if (a.maxCaps !== undefined) am.maxCaps = int(a.maxCaps, 0, 100, 'Majuscules max (%)')
+      if (a.blockInvites !== undefined) am.blockInvites = Boolean(a.blockInvites)
+      if (a.repeatLimit !== undefined) am.repeatLimit = int(a.repeatLimit, 0, 20, 'Répétitions')
+      if (a.action !== undefined) { if (!['delete', 'warn', 'timeout'].includes(a.action)) throw bad('Action inconnue.'); am.action = a.action }
+      if (a.timeoutMinutes !== undefined) am.timeoutMinutes = int(a.timeoutMinutes, 1, 40320, 'Durée de pause (min)')
+      if (a.warnLimit !== undefined) am.warnLimit = int(a.warnLimit, 0, 20, "Nombre d'avertissements")
+      if (a.warnAction !== undefined) { if (!['timeout', 'kick', 'ban'].includes(a.warnAction)) throw bad('Action inconnue.'); am.warnAction = a.warnAction }
+      if (a.warnMinutes !== undefined) am.warnMinutes = int(a.warnMinutes, 1, 40320, 'Durée de pause (min)')
+    }
     audit(s, user.id, `${user.username} a modifié les réglages du serveur`)
     save()
     broadcast(s, 'refresh', {})
@@ -1654,6 +1896,7 @@ async function route(req, res) {
     if (channel.type !== 'voice') throw bad("Ce n'est pas un salon vocal.")
     requireAccepted(s, user)
     need(s, user, 'connect')
+    if (timeoutLeft(s, user.id) > 0) throw forbidden('Tu es en pause : pas de vocal pour le moment.')
     const maxV = Math.min(s.settings.voiceLimit, channel.userLimit || 8)
     if (voice[m[1]] && !voice[m[1]].has(user.id) && voice[m[1]].size >= maxV) throw bad(`Salon vocal plein (${maxV} personnes max).`)
     if (voiceChannelOf(user.id) !== m[1]) {

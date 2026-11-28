@@ -43,3 +43,9 @@ Onglet **Actions** de GitHub → **Build Windows (.exe)** / **Build Android (.ap
 - Amis (demandes, acceptation, blocage), messages privés (réponses, modification, réactions, GIF, images), non-lus.
 - Dans les salons : répondre à un message, modifier ses messages, épingler (permission « gérer les messages »), mentions `@pseudo` avec liste de suggestions, `@everyone` pour les modérateurs, recherche dans le serveur.
 - Notifications : badge @ sur les salons, alerte sonore, notification du système (réglable dans Réglages > Apparence).
+
+## Phase 9 — Modération
+- Nouvelle permission « Modérer les membres » : pause (timeout) de 5 min à 28 jours, avertissements, notes privées, historique.
+- Automod : limite de mentions, de majuscules, de répétitions, liens d'invitation ; action = refuser / avertir / mettre en pause ; sanction automatique après N avertissements (pause, exclusion ou bannissement).
+- Signalements : bouton « Signaler » sur chaque message, file d'attente pour les modérateurs (supprimer, résolu, rejeter).
+- Verrouillage du serveur (anti-raid), âge minimum du compte, bannissements temporaires, suppression en masse des derniers messages d'un salon, journal enrichi.

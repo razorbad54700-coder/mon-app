@@ -41,6 +41,12 @@ export default function MemberCard({
     await onChanged()
   }
   const u = prof ?? member
+  const [mod, setMod] = useState<api.ModInfo | null>(null)
+  const [warnText, setWarnText] = useState('')
+  const [noteText, setNoteText] = useState('')
+  const canMod = Boolean(server.perms.moderate_members) && member.id !== meId && above
+  const loadMod = () => { if (canMod) api.getModInfo(server.id, member.id).then(setMod).catch(() => {}) }
+  useEffect(loadMod, [member.id, server.id, canMod]) // eslint-disable-line react-hooks/exhaustive-deps
   const assignable = server.roles.filter((r) => r.rank < myRank)
 
   return (
@@ -103,6 +109,34 @@ export default function MemberCard({
           </>
         )}
 
+        {member.timeoutUntil && member.timeoutUntil > Date.now() && <div className="banner" style={{ marginTop: 10, borderRadius: 6 }}>En pause jusqu&apos;à {new Date(member.timeoutUntil).toLocaleString('fr-FR')}</div>}
+        {canMod && (
+          <div className="modbox">
+            <div className="section-title" style={{ marginTop: 0 }}><span>Modération</span></div>
+            <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+              {[[5, '5 min'], [60, '1 h'], [1440, '1 jour'], [10080, '1 semaine']].map(([m, l]) => (
+                <button key={m} className="small ghost" onClick={() => void run(async () => { await api.timeoutMember(server.id, member.id, m as number); loadMod() })}>Pause {l}</button>
+              ))}
+              {mod?.timeoutUntil && <button className="small" onClick={() => void run(async () => { await api.timeoutMember(server.id, member.id, 0); loadMod() })}>Lever la pause</button>}
+            </div>
+            <div className="row" style={{ marginTop: 8 }}>
+              <input placeholder="Raison de l'avertissement" maxLength={200} value={warnText} onChange={(e) => setWarnText(e.target.value)} />
+              <button className="small" disabled={!warnText.trim()} onClick={() => void run(async () => { await api.warnMember(server.id, member.id, warnText); setWarnText(''); loadMod() })}>Avertir</button>
+            </div>
+            {mod?.warns.map((w) => (
+              <div key={w.id} className="modline"><span><b>{w.byName}</b> : {w.reason} <span className="muted">({new Date(w.at).toLocaleDateString('fr-FR')})</span></span>
+                <button className="iconbtn" title="Retirer" onClick={() => void run(async () => { await api.deleteWarn(server.id, member.id, w.id); loadMod() })}>×</button></div>
+            ))}
+            <div className="row" style={{ marginTop: 8 }}>
+              <input placeholder="Note privée (visible seulement des modérateurs)" maxLength={300} value={noteText} onChange={(e) => setNoteText(e.target.value)} />
+              <button className="small ghost" disabled={!noteText.trim()} onClick={() => void run(async () => { await api.noteMember(server.id, member.id, noteText); setNoteText(''); loadMod() })}>Noter</button>
+            </div>
+            {mod?.notes.map((n) => (
+              <div key={n.id} className="modline"><span className="muted"><b>{n.by}</b> : {n.text}</span>
+                <button className="iconbtn" title="Retirer" onClick={() => void run(async () => { await api.deleteNote(server.id, member.id, n.id); loadMod() })}>×</button></div>
+            ))}
+          </div>
+        )}
         <div className="row" style={{ marginTop: 14, flexWrap: 'wrap' }}>
           {!mine && onOpenDm && <button className="small" onClick={() => onOpenDm(member.id)}>Message privé</button>}
           {!mine && <button className="small ghost" onClick={() => void run(async () => { const r = await api.addFriendById(member.id); setErr(r.state === 'friend' ? null : 'Demande d\'ami envoyée ✅') })}>Ajouter en ami</button>}
@@ -111,7 +145,7 @@ export default function MemberCard({
             <button className="small danger" onClick={() => { if (confirm(`Exclure ${member.username} ?`)) void run(async () => { await api.kickMember(server.id, member.id); onClose() }) }}>Exclure</button>
           )}
           {!mine && p.ban_members && above && (
-            <button className="small danger" onClick={() => { const r = prompt(`Bannir ${member.username} ? Raison (facultatif) :`); if (r !== null) void run(async () => { await api.banMember(server.id, member.id, r); onClose() }) }}>Bannir</button>
+            <button className="small danger" onClick={() => { const r = prompt(`Bannir ${member.username} ? Raison (facultatif) :`); if (r === null) return; const h = prompt('Durée en heures (0 = définitif) :', '0'); if (h === null) return; void run(async () => { await api.banMember(server.id, member.id, r, Number(h) || 0); onClose() }) }}>Bannir</button>
           )}
           <button className="small ghost" onClick={onClose}>Fermer</button>
         </div>

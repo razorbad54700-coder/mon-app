@@ -328,3 +328,5 @@ button.iconbtn.sel { color: #fff; background: #ffffff1f; }
 .friend-row .grow { min-width: 0; }
 .friend-row .acts { display: flex; gap: 6px; }
 .dotbadge { width: 8px; height: 8px; border-radius: 50%; background: #fff; flex: none; }
+.modbox { background: var(--panel2); border-radius: 8px; padding: 10px; margin-top: 12px; }
+.modline { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; padding: 4px 0; border-top: 1px solid var(--line); margin-top: 4px; }

@@ -241,6 +241,7 @@ export default function ChatView({
       <div className="chat-head">
         {dm ? <><Avatar url={dm.avatar_url} name={dm.username} size={24} status={dm.status} /><span>{api.displayName(dm)}</span></> : <><Icon name={channel.readonly ? 'megaphone' : 'hash'} size={22} /><span>{channel.name}</span>{channel.topic && <span className="muted">| {channel.topic}</span>}{channel.slowmode > 0 && <span className="muted">· mode lent {channel.slowmode}s</span>}{channel.nsfw && <span className="pill">18+</span>}</>}
         <span style={{ flex: 1 }} />
+        {!dm && perms.manage_messages && <button className="iconbtn" title="Supprimer les derniers messages du salon" onClick={() => { const n = prompt('Combien de messages supprimer ? (1 à 100)', '10'); if (n && confirm(`Supprimer les ${n} derniers messages de ce salon ?`)) void run(async () => { const r = await api.purgeChannel(channelId, Number(n)); setError(`${r.deleted} message(s) supprimé(s) ✅`); await load() }) }}><Icon name="trash" size={20} /></button>}
         {!dm && <button className={'iconbtn' + (panel === 'pins' ? ' sel' : '')} title="Messages épinglés" onClick={() => void openPins()}><Icon name="pin" size={20} /></button>}
         {!dm && <button className={'iconbtn' + (panel === 'search' ? ' sel' : '')} title="Rechercher dans le serveur" onClick={() => setPanel(panel === 'search' ? null : 'search')}><Icon name="search" size={20} /></button>}
       </div>
@@ -353,6 +354,7 @@ export default function ChatView({
                     {perms.add_reactions && <button className="iconbtn" title="Ajouter une réaction" onClick={() => setReactFor(m.id)}><Icon name="smile" size={18} /></button>}
                     {perms.send_messages && <button className="iconbtn" title="Répondre" onClick={() => { setReplyTo(m); setActive(null); taRef.current?.focus() }}><Icon name="reply" size={18} /></button>}
                     {m.author.id === me.id && !m.clip_url && <button className="iconbtn" title="Modifier" onClick={() => { setEditing({ id: m.id, text: m.content }); setActive(null) }}><Icon name="edit" size={18} /></button>}
+                    {!dm && m.author.id !== me.id && !m.system && <button className="iconbtn" title="Signaler aux modérateurs" onClick={() => { const r = prompt('Pourquoi signaler ce message ?'); if (r !== null) void run(async () => { await api.reportMessage(channelId, m.id, r); setError('Signalement envoyé aux modérateurs ✅') }) }}><Icon name="block" size={18} /></button>}
                     {!dm && perms.manage_messages && <button className="iconbtn" title={m.pinned ? 'Désépingler' : 'Épingler'} onClick={() => { setActive(null); void run(() => api.togglePin(channelId, m.id)) }}><Icon name="pin" size={18} /></button>}
                     {canDelete && <button className="iconbtn" title="Supprimer" onClick={() => { setActive(null); void run(() => api.deleteMessage(channelId, m.id)) }}><Icon name="trash" size={18} /></button>}
                   </div>
@@ -375,7 +377,11 @@ export default function ChatView({
         </div>
       )}
 
-      {!perms.send_messages || (channel.readonly && !perms.manage_messages) ? (
+      {!dm && (server.myTimeoutUntil ?? 0) > Date.now() ? (
+        <div className="composer muted">⏸ Tu es en pause jusqu&apos;à {new Date(server.myTimeoutUntil as number).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} : tu ne peux pas écrire.</div>
+      ) : !dm && server.lockdown && !perms.manage_messages && !perms.moderate_members ? (
+        <div className="composer muted">🔒 Le serveur est verrouillé par les modérateurs.</div>
+      ) : !perms.send_messages || (channel.readonly && !perms.manage_messages) ? (
         <div className="composer muted">🔒 {channel.readonly ? 'Ce salon est en lecture seule.' : "Tu n'as pas la permission d'écrire ici."}</div>
       ) : (
       <>

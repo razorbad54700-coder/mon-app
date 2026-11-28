@@ -50,6 +50,7 @@ export const PERM_LIST = [
   { key: 'manage_nicknames', label: 'Gérer les surnoms', hint: 'Changer le surnom des autres membres', group: 'Modération' },
   { key: 'kick_members', label: 'Exclure des membres', hint: '', group: 'Modération' },
   { key: 'ban_members', label: 'Bannir des membres', hint: '', group: 'Modération' },
+  { key: 'moderate_members', label: 'Modérer les membres', hint: 'Pause, avertissements, notes, signalements, verrouillage', group: 'Modération' },
   { key: 'create_invite', label: 'Voir/créer des invitations', hint: '', group: 'Membres' },
   { key: 'change_nickname', label: 'Changer son surnom', hint: '', group: 'Membres' },
   { key: 'send_messages', label: 'Envoyer des messages', hint: '', group: 'Texte' },
@@ -67,7 +68,7 @@ export type PermKey = (typeof PERM_LIST)[number]['key']
 export type Perms = Partial<Record<PermKey, boolean>>
 
 export type Role = { id: string; name: string; color: string; hoist: boolean; permissions: Perms; rank: number }
-export type Member = User & { roles: string[]; nick: string | null; joined: number; isOwner: boolean }
+export type Member = User & { roles: string[]; nick: string | null; joined: number; isOwner: boolean; timeoutUntil?: number | null }
 export type Channel = { id: string; name: string; type: 'text' | 'voice'; topic: string; slowmode: number; readonly: boolean; category?: string; nsfw?: boolean; userLimit?: number; roles?: string[] }
 export type Community = { enabled: boolean; rules: string; welcome: string; requireAccept: boolean; public: boolean }
 export type Sound = { id: string; name: string; emoji: string; url: string }
@@ -86,10 +87,18 @@ export type ServerSettings = {
   maxMembers: number; voiceLimit: number; spamPer5s: number; tags: string[]; language: string
   colors: string[]; colorAngle: number; bannerColors: string[]; bannerAngle: number
   inviteMaxUses: number; inviteExpiresHours: number; defaultSlowmode: number; motto: string
+  lockdown: boolean; minAccountHours: number; automod: Automod
+}
+export type Automod = {
+  enabled: boolean; maxMentions: number; maxCaps: number; blockInvites: boolean; repeatLimit: number
+  action: 'delete' | 'warn' | 'timeout'; timeoutMinutes: number; warnLimit: number; warnAction: 'timeout' | 'kick' | 'ban'; warnMinutes: number
 }
 export type ServerInfo = {
   settings?: Partial<ServerSettings>
   inviteInfo?: { uses: number; created: number }
+  lockdown?: boolean
+  myTimeoutUntil?: number | null
+  reportsOpen?: number
   id: string
   name: string
   description: string
@@ -266,9 +275,9 @@ export const listMembers = async (id: string) => (await call<{ members: Member[]
 export const setMemberRoles = (id: string, userId: string, roles: string[]) => call('PUT', `${S(id)}/members/${userId}/roles`, { roles })
 export const setNick = (id: string, userId: string, nick: string | null) => call('PATCH', `${S(id)}/members/${userId}`, { nick })
 export const kickMember = (id: string, userId: string) => call('DELETE', `${S(id)}/members/${userId}`)
-export const banMember = (id: string, userId: string, reason = '') => call('POST', `${S(id)}/members/${userId}/ban`, { reason })
+export const banMember = (id: string, userId: string, reason = '', hours = 0) => call('POST', `${S(id)}/members/${userId}/ban`, { reason, hours })
 export const listBans = async (id: string) =>
-  (await call<{ bans: { userId: string; username: string; reason: string; at: number }[] }>('GET', `${S(id)}/bans`)).bans
+  (await call<{ bans: { userId: string; username: string; reason: string; at: number; until?: number | null }[] }>('GET', `${S(id)}/bans`)).bans
 export const unban = (id: string, userId: string) => call('DELETE', `${S(id)}/bans/${userId}`)
 
 export const addSound = (id: string, name: string, emoji: string, data: string) => srv(call('POST', `${S(id)}/sounds`, { name, emoji, data }))
@@ -495,3 +504,18 @@ export const openDm = async (userId: string) => {
   const d = (await call<{ dm: DmInfo }>('POST', '/dms', { userId })).dm
   return { ...d, peer: fixUser(d.peer) }
 }
+
+// ---------- Phase 9 : modération ----------
+export const timeoutMember = (sid: string, uid: string, minutes: number, reason = '') => call('POST', `/servers/${sid}/members/${uid}/timeout`, { minutes, reason })
+export const warnMember = (sid: string, uid: string, reason: string) => call('POST', `/servers/${sid}/members/${uid}/warn`, { reason })
+export const noteMember = (sid: string, uid: string, text: string) => call('POST', `/servers/${sid}/members/${uid}/notes`, { text })
+export type ModInfo = { warns: { id: string; byName: string; reason: string; at: number }[]; notes: { id: string; by: string; text: string; at: number }[]; timeoutUntil: number | null }
+export const getModInfo = (sid: string, uid: string) => call<ModInfo>('GET', `/servers/${sid}/members/${uid}/mod`)
+export const deleteWarn = (sid: string, uid: string, wid: string) => call('DELETE', `/servers/${sid}/members/${uid}/warns/${wid}`)
+export const deleteNote = (sid: string, uid: string, nid: string) => call('DELETE', `/servers/${sid}/members/${uid}/notes/${nid}`)
+export const setLockdown = (sid: string, on: boolean) => call('POST', `/servers/${sid}/lockdown`, { on })
+export const reportMessage = (channelId: string, messageId: string, reason: string) => call('POST', `/channels/${channelId}/messages/${messageId}/report`, { reason })
+export type Report = { id: string; channelId: string; channelName: string; msgId: string; reporterName: string; authorName: string; author: string; text: string; reason: string; at: number; status: 'open' | 'resolved' | 'dismissed'; by?: string }
+export const listReports = async (sid: string, status = 'open') => (await call<{ reports: Report[] }>('GET', `/servers/${sid}/reports?status=${status}`)).reports
+export const handleReport = (sid: string, rid: string, action: 'resolve' | 'dismiss' | 'delete') => call('POST', `/servers/${sid}/reports/${rid}`, { action })
+export const purgeChannel = (channelId: string, count: number, userId?: string) => call<{ deleted: number }>('POST', `/channels/${channelId}/purge`, { count, userId })

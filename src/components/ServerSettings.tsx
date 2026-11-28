@@ -4,7 +4,7 @@ import Avatar from './Avatar'
 import ServerAdvanced from './ServerAdvanced'
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : 'Erreur')
-type Tab = 'general' | 'look' | 'advanced' | 'invite' | 'community' | 'roles' | 'channels' | 'sounds' | 'bans' | 'audit'
+type Tab = 'general' | 'look' | 'automod' | 'reports' | 'advanced' | 'invite' | 'community' | 'roles' | 'channels' | 'sounds' | 'bans' | 'audit'
 const GROUPS = ['Général', 'Modération', 'Membres', 'Texte', 'Vocal']
 
 function PermEditor({ value, onChange, mine }: { value: api.Perms; onChange: (p: api.Perms) => void; mine: api.Perms }) {
@@ -52,6 +52,8 @@ export default function ServerSettings({
     ['look', 'Apparence', Boolean(p.manage_server)],
     ['advanced', 'Modération & limites', Boolean(p.manage_server)],
     ['invite', 'Invitations', Boolean(p.manage_server)],
+    ['automod', 'Automod', Boolean(p.manage_server)],
+    ['reports', `Signalements${server.reportsOpen ? ` (${server.reportsOpen})` : ''}`, Boolean(p.moderate_members || p.manage_messages)],
     ['community', 'Communauté', Boolean(p.manage_server)],
     ['roles', 'Rôles', Boolean(p.manage_roles)],
     ['channels', 'Salons', Boolean(p.manage_channels)],
@@ -116,7 +118,7 @@ export default function ServerSettings({
   const [sName, setSName] = useState('')
   const [sEmoji, setSEmoji] = useState('🔊')
   // --- Bannis ---
-  const [bans, setBans] = useState<{ userId: string; username: string; reason: string; at: number }[]>([])
+  const [bans, setBans] = useState<{ userId: string; username: string; reason: string; at: number; until?: number | null }[]>([])
   useEffect(() => {
     if (tab === 'bans') api.listBans(server.id).then(setBans).catch((e) => setMsg({ ok: false, text: errMsg(e) }))
   }, [tab, server.id])
@@ -257,7 +259,7 @@ export default function ServerSettings({
           </div>
         )}
 
-        {(tab === 'look' || tab === 'advanced' || tab === 'invite' || tab === 'audit') && <ServerAdvanced key={tab} server={server} part={tab} run={run} />}
+        {(tab === 'look' || tab === 'advanced' || tab === 'invite' || tab === 'audit' || tab === 'automod' || tab === 'reports') && <ServerAdvanced key={tab} server={server} part={tab} run={run} />}
 
         {tab === 'channels' && (
           <div>
@@ -332,7 +334,7 @@ export default function ServerSettings({
             {bans.length === 0 && <p className="muted">Personne n&apos;est banni.</p>}
             {bans.map((b) => (
               <div key={b.userId} className="row" style={{ marginBottom: 6 }}>
-                <span className="grow">{b.username} {b.reason && <small className="muted">— {b.reason}</small>}</span>
+                <span className="grow">{b.username} {b.reason && <small className="muted">— {b.reason}</small>} <small className="muted">{b.until ? `(jusqu'au ${new Date(b.until).toLocaleString('fr-FR')})` : '(définitif)'}</small></span>
                 <button className="small ghost" onClick={() => void run(async () => { await api.unban(server.id, b.userId); setBans(await api.listBans(server.id)) }, 'Débanni ✅')}>Débannir</button>
               </div>
             ))}

@@ -48,7 +48,7 @@ export default function Home() {
   const channel = server?.channels.find((c) => c.id === chanId) ?? server?.channels[0] ?? null
   const serverId = server?.id ?? null
   const perms = server?.perms ?? {}
-  const canSettings = Boolean(perms.manage_server || perms.manage_roles || perms.manage_channels || perms.manage_soundboard || perms.ban_members)
+  const canSettings = Boolean(perms.moderate_members || perms.manage_server || perms.manage_roles || perms.manage_channels || perms.manage_soundboard || perms.ban_members)
   const homeMode = !server
   const activeDm = dms.find((d) => d.id === dmId) ?? null
   const open = useRef({ channel: homeMode ? dmId ?? undefined : channel?.id, status: profile?.status, me: profile?.id })
@@ -246,7 +246,7 @@ export default function Home() {
             {menu && (
               <div className="menu" onClick={() => setMenu(false)}>
                 {server.invite && <button onClick={copyInvite}>{copied ? 'Code copié !' : "Copier le code d'invitation"} <Icon name="copy" size={16} /></button>}
-                {canSettings && <button onClick={() => setSettings(true)}>Paramètres du serveur <Icon name="gear" size={16} /></button>}
+                {canSettings && <button onClick={() => setSettings(true)}>Paramètres du serveur{(server.reportsOpen ?? 0) > 0 ? ` (${server.reportsOpen} signalement${(server.reportsOpen ?? 0) > 1 ? 's' : ''})` : ''} <Icon name="gear" size={16} /></button>}
                 {perms.manage_channels && <button onClick={() => setNewChannel('')}>Créer un salon <Icon name="plus" size={16} /></button>}
                 {perms.manage_server && <button onClick={() => void act(() => api.resetInvite(server.id))}>Nouveau code d&apos;invitation <Icon name="refresh" size={16} /></button>}
                 {!server.isOwner && <><div className="sep" /><button className="red" onClick={() => { if (confirm(`Quitter « ${server.name} » ?`)) void act(() => api.leaveServer(server.id)) }}>Quitter le serveur <Icon name="logout" size={16} /></button></>}

@@ -8,20 +8,29 @@ const DEF: api.ServerSettings = {
   autoRole: null, welcomeChannel: null, joinMessages: false, joinText: '', minMemberMinutes: 0, bannedWords: [], blockLinks: false,
   allowGifs: true, maxMessageLength: 2000, retentionDays: 0, maxMembers: 500, voiceLimit: 8, spamPer5s: 6, tags: [], language: 'fr',
   colors: [], colorAngle: 135, bannerColors: [], bannerAngle: 135, inviteMaxUses: 0, inviteExpiresHours: 0, defaultSlowmode: 0, motto: '',
+  lockdown: false, minAccountHours: 0,
+  automod: { enabled: false, maxMentions: 0, maxCaps: 0, blockInvites: false, repeatLimit: 0, action: 'delete', timeoutMinutes: 5, warnLimit: 0, warnAction: 'timeout', warnMinutes: 60 },
 }
 
 export default function ServerAdvanced({
   server, part, run,
-}: { server: api.ServerInfo; part: 'advanced' | 'look' | 'invite' | 'audit'; run: (fn: () => Promise<unknown>, ok?: string) => Promise<void> }) {
+}: { server: api.ServerInfo; part: 'advanced' | 'look' | 'invite' | 'audit' | 'automod' | 'reports'; run: (fn: () => Promise<unknown>, ok?: string) => Promise<void> }) {
   const [st, setSt] = useState<api.ServerSettings>({ ...DEF, ...server.settings })
   const [words, setWords] = useState((server.settings?.bannedWords ?? []).join(', '))
   const [tags, setTags] = useState((server.settings?.tags ?? []).join(', '))
   const [audit, setAudit] = useState<api.AuditEntry[]>([])
   const [err, setErr] = useState<string | null>(null)
+  const [reports, setReports] = useState<api.Report[]>([])
+  const [rStatus, setRStatus] = useState<'open' | 'all'>('open')
+  const am = st.automod
+  const setAm = (patch: Partial<api.Automod>) => setSt((x) => ({ ...x, automod: { ...x.automod, ...patch } }))
   const set = <K extends keyof api.ServerSettings>(k: K, v: api.ServerSettings[K]) => setSt((x) => ({ ...x, [k]: v }))
   const num = (k: keyof api.ServerSettings) => (e: React.ChangeEvent<HTMLInputElement>) => set(k, Number(e.target.value) as never)
   const list = (v: string) => v.split(/[,\n]/).map((x) => x.trim()).filter(Boolean)
 
+  useEffect(() => {
+    if (part === 'reports') api.listReports(server.id, rStatus).then(setReports).catch((e) => setErr(errMsg(e)))
+  }, [part, rStatus, server.id, server.reportsOpen])
   useEffect(() => {
     if (part === 'audit') api.listAudit(server.id).then(setAudit).catch((e) => setErr(errMsg(e)))
   }, [part, server.id])
@@ -35,6 +44,66 @@ export default function ServerAdvanced({
   }
   const textChans = server.channels.filter((c) => c.type === 'text')
   const mine = server.roles.filter((r) => server.isOwner || true)
+
+  if (part === 'reports')
+    return (
+      <div>
+        <div className="row">
+          <button className={'small ' + (rStatus === 'open' ? '' : 'ghost')} onClick={() => setRStatus('open')}>En attente</button>
+          <button className={'small ' + (rStatus === 'all' ? '' : 'ghost')} onClick={() => setRStatus('all')}>Tous</button>
+        </div>
+        {err && <div className="error">{err}</div>}
+        {reports.length === 0 && <p className="muted">Aucun signalement.</p>}
+        {reports.map((r) => (
+          <div key={r.id} className="chan-row" style={{ gridTemplateColumns: '1fr' }}>
+            <div className="muted">#{r.channelName} · {new Date(r.at).toLocaleString('fr-FR')} · signalé par <b>{r.reporterName}</b></div>
+            <div><b>{r.authorName}</b> : <span style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{r.text}</span></div>
+            <div className="muted">Raison : {r.reason}</div>
+            {r.status === 'open' ? (
+              <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                <button className="small" onClick={() => void run(async () => { await api.handleReport(server.id, r.id, 'delete'); setReports((l) => l.filter((x) => x.id !== r.id)) }, 'Message supprimé ✅')}>Supprimer le message</button>
+                <button className="small ghost" onClick={() => void run(async () => { await api.handleReport(server.id, r.id, 'resolve'); setReports((l) => l.filter((x) => x.id !== r.id)) }, 'Marqué comme résolu ✅')}>Résolu</button>
+                <button className="small ghost" onClick={() => void run(async () => { await api.handleReport(server.id, r.id, 'dismiss'); setReports((l) => l.filter((x) => x.id !== r.id)) }, 'Rejeté ✅')}>Rejeter</button>
+              </div>
+            ) : <div className="muted">{r.status === 'resolved' ? 'Résolu' : 'Rejeté'}{r.by ? ` par ${r.by}` : ''}</div>}
+          </div>
+        ))}
+      </div>
+    )
+
+  if (part === 'automod')
+    return (
+      <div>
+        <label className="perm"><input type="checkbox" checked={st.lockdown} onChange={(e) => set('lockdown', e.target.checked)} /><span><b>Verrouiller le serveur</b> : seuls les modérateurs peuvent écrire (utile en cas de raid)</span></label>
+        <label>Âge minimum d&apos;un compte pour rejoindre (heures, 0 = aucun)</label>
+        <input type="number" min={0} max={8760} value={st.minAccountHours} onChange={num('minAccountHours')} />
+        <div className="section-title"><span>Automod</span></div>
+        <label className="perm"><input type="checkbox" checked={am.enabled} onChange={(e) => setAm({ enabled: e.target.checked })} /><span>Activer l&apos;automod (les modérateurs et le propriétaire sont exemptés)</span></label>
+        <div className="setting-grid">
+          <div><label>Mentions max par message (0 = pas de limite)</label><input type="number" min={0} max={50} value={am.maxMentions} onChange={(e) => setAm({ maxMentions: Number(e.target.value) })} /></div>
+          <div><label>Majuscules max en % (0 = pas de limite)</label><input type="number" min={0} max={100} value={am.maxCaps} onChange={(e) => setAm({ maxCaps: Number(e.target.value) })} /></div>
+          <div><label>Bloquer le message répété N fois en 30 s (0 = non)</label><input type="number" min={0} max={20} value={am.repeatLimit} onChange={(e) => setAm({ repeatLimit: Number(e.target.value) })} /></div>
+        </div>
+        <label className="perm"><input type="checkbox" checked={am.blockInvites} onChange={(e) => setAm({ blockInvites: e.target.checked })} /><span>Bloquer les liens d&apos;invitation vers d&apos;autres serveurs</span></label>
+        <label>Quand un message est bloqué…</label>
+        <select value={am.action} onChange={(e) => setAm({ action: e.target.value as api.Automod['action'] })}>
+          <option value="delete">…le refuser simplement</option>
+          <option value="warn">…le refuser et avertir la personne</option>
+          <option value="timeout">…le refuser et mettre la personne en pause</option>
+        </select>
+        {am.action === 'timeout' && <><label>Durée de la pause (minutes)</label><input type="number" min={1} max={40320} value={am.timeoutMinutes} onChange={(e) => setAm({ timeoutMinutes: Number(e.target.value) })} /></>}
+        <div className="section-title"><span>Sanction automatique après avertissements</span></div>
+        <div className="setting-grid">
+          <div><label>Après N avertissements (0 = jamais)</label><input type="number" min={0} max={20} value={am.warnLimit} onChange={(e) => setAm({ warnLimit: Number(e.target.value) })} /></div>
+          <div><label>Alors…</label>
+            <select value={am.warnAction} onChange={(e) => setAm({ warnAction: e.target.value as api.Automod['warnAction'] })}>
+              <option value="timeout">pause</option><option value="kick">exclure</option><option value="ban">bannir</option>
+            </select></div>
+          {am.warnAction === 'timeout' && <div><label>Durée de pause (min)</label><input type="number" min={1} max={40320} value={am.warnMinutes} onChange={(e) => setAm({ warnMinutes: Number(e.target.value) })} /></div>}
+        </div>
+        <button className="full" onClick={() => void save(['lockdown', 'minAccountHours', 'automod'])}>Enregistrer</button>
+      </div>
+    )
 
   if (part === 'audit')
     return (
