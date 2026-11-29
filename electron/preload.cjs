@@ -4,4 +4,5 @@ contextBridge.exposeInMainWorld('monappDesktop', {
   getSources: () => ipcRenderer.invoke('screen:sources'),
   setSource: (id) => ipcRenderer.invoke('screen:set', id),
   lastSource: () => ipcRenderer.invoke('screen:last'),
+  detectGame: () => ipcRenderer.invoke('game:detect'),
 })

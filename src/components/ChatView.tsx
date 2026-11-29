@@ -1,3 +1,4 @@
+import { askText } from '../lib/dialog'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from '../lib/api'
 import { subscribe } from '../lib/events'
@@ -33,6 +34,8 @@ export default function ChatView({
   onChanged,
   dm,
   onJump,
+  compact,
+  onAction,
 }: {
   server: api.ServerInfo
   channel: api.Channel
@@ -41,6 +44,8 @@ export default function ChatView({
   onChanged: () => void
   dm?: api.User
   onJump?: (channelId: string) => void
+  compact?: boolean // discussion d'un salon vocal (en-tête réduit, pas d'écran d'accueil)
+  onAction?: (a: 'invite' | 'icon' | 'voice' | 'boost') => void
 }) {
   const [messages, setMessages] = useState<api.Message[]>([])
   const [hasMore, setHasMore] = useState(false)
@@ -239,11 +244,11 @@ export default function ChatView({
   return (
     <div className="chat-wrap">
       <div className="chat-head">
-        {dm ? <><Avatar url={dm.avatar_url} name={dm.username} size={24} status={dm.status} /><span>{api.displayName(dm)}</span></> : <><Icon name={channel.readonly ? 'megaphone' : 'hash'} size={22} /><span>{channel.name}</span>{channel.topic && <span className="muted">| {channel.topic}</span>}{channel.slowmode > 0 && <span className="muted">· mode lent {channel.slowmode}s</span>}{channel.nsfw && <span className="pill">18+</span>}</>}
+        {compact ? <><Icon name="message" size={20} /><span>Discussion · {channel.name}</span></> : dm ? <><Avatar url={dm.avatar_url} name={dm.username} size={24} status={dm.status} /><span>{api.displayName(dm)}</span></> : <><Icon name={channel.readonly ? 'megaphone' : 'hash'} size={22} /><span>{channel.name}</span>{channel.topic && <span className="muted">| {channel.topic}</span>}{channel.slowmode > 0 && <span className="muted">· mode lent {channel.slowmode}s</span>}{channel.nsfw && <span className="pill">18+</span>}</>}
         <span style={{ flex: 1 }} />
-        {!dm && perms.manage_messages && <button className="iconbtn" title="Supprimer les derniers messages du salon" onClick={() => { const n = prompt('Combien de messages supprimer ? (1 à 100)', '10'); if (n && confirm(`Supprimer les ${n} derniers messages de ce salon ?`)) void run(async () => { const r = await api.purgeChannel(channelId, Number(n)); setError(`${r.deleted} message(s) supprimé(s) ✅`); await load() }) }}><Icon name="trash" size={20} /></button>}
-        {!dm && <button className={'iconbtn' + (panel === 'pins' ? ' sel' : '')} title="Messages épinglés" onClick={() => void openPins()}><Icon name="pin" size={20} /></button>}
-        {!dm && <button className={'iconbtn' + (panel === 'search' ? ' sel' : '')} title="Rechercher dans le serveur" onClick={() => setPanel(panel === 'search' ? null : 'search')}><Icon name="search" size={20} /></button>}
+        {!dm && !compact && perms.manage_messages && <button className="iconbtn" title="Supprimer les derniers messages du salon" onClick={() => void (async () => { const n = await askText('Combien de messages supprimer ? (1 à 100)', '10'); if (n && confirm(`Supprimer les ${n} derniers messages de ce salon ?`)) void run(async () => { const r = await api.purgeChannel(channelId, Number(n)); setError(`${r.deleted} message(s) supprimé(s) ✅`); await load() }) })()}><Icon name="trash" size={20} /></button>}
+        {!dm && !compact && <button className={'iconbtn' + (panel === 'pins' ? ' sel' : '')} title="Messages épinglés" onClick={() => void openPins()}><Icon name="pin" size={20} /></button>}
+        {!dm && !compact && <button className={'iconbtn' + (panel === 'search' ? ' sel' : '')} title="Rechercher dans le serveur" onClick={() => setPanel(panel === 'search' ? null : 'search')}><Icon name="search" size={20} /></button>}
       </div>
       {panel === 'search' && (
         <div className="sidepanel">
@@ -285,7 +290,20 @@ export default function ChatView({
             Charger les messages précédents
           </button>
         )}
-        {messages.length === 0 && (
+        {messages.length === 0 && !dm && !compact && (
+          <div className="welcome">
+            <h1>Bienvenue sur<br />{channel.name === 'général' ? server.name : `#${channel.name}`}</h1>
+            <p className="muted">{channel.name === 'général' ? 'Voilà ton serveur, tout beau tout propre. Voici quelques étapes pour t’aider dans tes débuts.' : 'C’est le début du salon. Lance la conversation !'}</p>
+            <div className="welcome-cards">
+              {server.invite && <button onClick={() => onAction?.('invite')}><span className="wc-ico" style={{ background: 'linear-gradient(135deg,#8b5cf6,#6366f1)' }}><Icon name="userplus" size={20} /></span><b>Invite tes amis</b><Icon name="chevronr" size={18} /></button>}
+              {perms.manage_server && !server.icon_url && <button onClick={() => onAction?.('icon')}><span className="wc-ico" style={{ background: 'linear-gradient(135deg,#f59e0b,#ef4444)' }}><Icon name="image" size={20} /></span><b>Personnalise ton serveur avec une icône</b><Icon name="chevronr" size={18} /></button>}
+              <button onClick={() => taRef.current?.focus()}><span className="wc-ico" style={{ background: 'linear-gradient(135deg,#38bdf8,#6366f1)' }}><Icon name="send" size={20} /></span><b>Envoie ton premier message</b><Icon name="chevronr" size={18} /></button>
+              {perms.manage_channels && <button onClick={() => onAction?.('voice')}><span className="wc-ico" style={{ background: 'linear-gradient(135deg,#34d399,#0ea5e9)' }}><Icon name="speaker" size={20} /></span><b>Ajoute un salon vocal</b><Icon name="chevronr" size={18} /></button>}
+              <button onClick={() => onAction?.('boost')}><span className="wc-ico" style={{ background: 'linear-gradient(135deg,#f472b6,#a855f7)' }}><Icon name="rocket" size={20} /></span><b>Déverrouille des avantages pour tout le monde avec les Boosts</b><Icon name="chevronr" size={18} /></button>
+            </div>
+          </div>
+        )}
+        {messages.length === 0 && (dm || compact) && (
           <div className="muted" style={{ padding: 20 }}>
             <h2>{dm ? `Ta conversation avec ${api.displayName(dm)}` : `Bienvenue dans #${channel.name} !`}</h2>
             {dm ? 'Dis bonjour !' : 'C\'est le début du salon. Écris le premier message.'}
@@ -355,7 +373,7 @@ export default function ChatView({
                     {perms.add_reactions && <button className="iconbtn" title="Ajouter une réaction" onClick={() => setReactFor(m.id)}><Icon name="smile" size={18} /></button>}
                     {perms.send_messages && <button className="iconbtn" title="Répondre" onClick={() => { setReplyTo(m); setActive(null); taRef.current?.focus() }}><Icon name="reply" size={18} /></button>}
                     {m.author.id === me.id && !m.clip_url && <button className="iconbtn" title="Modifier" onClick={() => { setEditing({ id: m.id, text: m.content }); setActive(null) }}><Icon name="edit" size={18} /></button>}
-                    {!dm && m.author.id !== me.id && !m.system && <button className="iconbtn" title="Signaler aux modérateurs" onClick={() => { const r = prompt('Pourquoi signaler ce message ?'); if (r !== null) void run(async () => { await api.reportMessage(channelId, m.id, r); setError('Signalement envoyé aux modérateurs ✅') }) }}><Icon name="block" size={18} /></button>}
+                    {!dm && m.author.id !== me.id && !m.system && <button className="iconbtn" title="Signaler aux modérateurs" onClick={() => void (async () => { const r = await askText('Pourquoi signaler ce message ?'); if (r !== null) void run(async () => { await api.reportMessage(channelId, m.id, r); setError('Signalement envoyé aux modérateurs ✅') }) })()}><Icon name="block" size={18} /></button>}
                     {!dm && perms.manage_messages && <button className="iconbtn" title={m.pinned ? 'Désépingler' : 'Épingler'} onClick={() => { setActive(null); void run(() => api.togglePin(channelId, m.id)) }}><Icon name="pin" size={18} /></button>}
                     {canDelete && <button className="iconbtn" title="Supprimer" onClick={() => { setActive(null); void run(() => api.deleteMessage(channelId, m.id)) }}><Icon name="trash" size={18} /></button>}
                   </div>

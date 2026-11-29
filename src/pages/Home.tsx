@@ -5,20 +5,35 @@ import { useAuth } from '../lib/auth'
 import Avatar from '../components/Avatar'
 import ServerModal from '../components/ServerModal'
 import ChatView from '../components/ChatView'
-import VoiceRoom from '../components/VoiceRoom'
+import VoiceRoom, { ScreenPicker, desktop } from '../components/VoiceRoom'
+import BoostModal from '../components/BoostModal'
+import EventsModal from '../components/EventsModal'
+import InviteVoiceModal from '../components/InviteVoiceModal'
+import { askText } from '../lib/dialog'
 import ServerSettings from '../components/ServerSettings'
 import MemberCard from '../components/MemberCard'
 import FriendsPage from '../components/FriendsPage'
 import { getPrefs } from '../lib/prefs'
-import { playMessageSound } from '../lib/sounds'
+import { playMessageSound, playUi } from '../lib/sounds'
 import { subscribe } from '../lib/events'
-import { leaveVoice, toggleDeafen, toggleMute, useVoice } from '../lib/voice'
+import { canShareScreen, joinVoice, leaveVoice, setStreamName, startScreen, stopScreen, toggleCamera, toggleDeafen, toggleMute, useVoice } from '../lib/voice'
 import { STATUSES, fxClass, gradientCss, statusLabel, styleOf } from '../lib/nameStyle'
 import Icon from '../components/Icon'
 import FounderArrival from '../components/FounderArrival'
 
 type View = 'channels' | 'main' | 'members'
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : 'Erreur')
+
+// Chronomètre vert d'un salon vocal (se met à jour tout seul, sans refaire toute la page)
+function ChanTimer({ since }: { since: number }) {
+  const [, setN] = useState(0)
+  useEffect(() => { const t = setInterval(() => setN((n) => n + 1), 1000); return () => clearInterval(t) }, [])
+  const sec = Math.max(0, Math.floor((Date.now() - since) / 1000))
+  const h = Math.floor(sec / 3600)
+  const m = Math.floor((sec % 3600) / 60)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return <span className="chan-timer">{h > 0 ? `${h}:${pad(m)}` : `${m}`}:{pad(sec % 60)}</span>
+}
 
 export default function Home() {
   const { profile, update, logout } = useAuth()
@@ -48,20 +63,27 @@ export default function Home() {
   const [pop, setPop] = useState(false)
   const [arrival, setArrival] = useState<{ server: string; who: string; welcome?: boolean } | null>(null)
   const [closed, setClosed] = useState<Record<string, boolean>>({})
+  const [boostOpen, setBoostOpen] = useState(false)
+  const [eventsOpen, setEventsOpen] = useState(false)
+  const [inviteFor, setInviteFor] = useState<string | null>(null)
+  const [voiceChat, setVoiceChat] = useState<string | null>(null)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [invite, setInvite] = useState<{ id: string; from: api.User; serverName: string; channelName: string; founder: boolean } | null>(null)
+  const [newPrivate, setNewPrivate] = useState(false)
 
   const server = selId === '__home' ? null : servers.find((s) => s.id === selId) ?? servers[0] ?? null
 
   // Le fondateur : annonce spectaculaire à chaque arrivée sur un serveur (le serveur limite à 1 fois / 5 min)
   const curServerId = server?.id
   useEffect(() => {
-    if (profile.founder && curServerId) void api.founderArrive(curServerId).catch(() => undefined)
-  }, [curServerId, profile.founder])
+    if (profile?.founder && curServerId) void api.founderArrive(curServerId).catch(() => undefined)
+  }, [curServerId, profile?.founder])
   // Et un accueil royal à la connexion
   useEffect(() => {
-    if (!profile.founder) return
+    if (!profile?.founder) return
     try { if (sessionStorage.getItem('founderWelcome')) return; sessionStorage.setItem('founderWelcome', '1') } catch { /* ignoré */ }
     setArrival({ server: '', who: profile.username, welcome: true })
-  }, [profile.founder, profile.username])
+  }, [profile?.founder, profile?.username])
   const channel = server?.channels.find((c) => c.id === chanId) ?? server?.channels[0] ?? null
   const serverId = server?.id ?? null
   const perms = server?.perms ?? {}
@@ -152,6 +174,13 @@ export default function Home() {
         void latest.current.refreshServers()
       } else if (type === 'founder_arrive') {
         setArrival({ server: data.serverName, who: data.username })
+      } else if (type === 'voice_invite') {
+        playUi('invite')
+        setInvite({ id: data.id, from: data.from, serverName: data.serverName, channelName: data.channelName, founder: Boolean(data.founder) })
+      } else if (type === 'voice_move') {
+        void latest.current.refreshServers().then(() => { setSelId(data.serverId); setChanId(data.channelId); setView('main'); void joinVoice(data.channelId, open.current.me ?? '') })
+        setToast(`👑 ${data.by} t'a emmené dans son salon`)
+        setTimeout(() => setToast(null), 5000)
       } else if (type === 'notice') {
         setToast(data.text)
         setTimeout(() => setToast(null), 6000)
@@ -195,6 +224,46 @@ export default function Home() {
     }
     await refreshServers()
     await refreshMembers()
+  }
+
+  // Jeu en cours : détecté automatiquement dans l'appli PC (Windows), ou choisi à la main
+  const actRef = useRef<string | null>(null)
+  useEffect(() => {
+    const d = (window as unknown as { monappDesktop?: { detectGame?: () => Promise<string | null> } }).monappDesktop
+    if (!d?.detectGame) return
+    let stop = false
+    const run = async () => {
+      try {
+        const g = await d.detectGame!()
+        if (stop || g === actRef.current) return
+        actRef.current = g
+        await api.setActivity(g, true)
+      } catch { /* ignoré */ }
+    }
+    void run()
+    const t = setInterval(() => void run(), 20000)
+    return () => { stop = true; clearInterval(t) }
+  }, [])
+
+  async function answerInvite(accept: boolean) {
+    const inv = invite
+    if (!inv) return
+    setInvite(null)
+    try {
+      const r = await api.answerVoiceInvite(inv.id, accept)
+      if (accept && r) {
+        await refreshServers()
+        setSelId(r.serverId)
+        setChanId(r.channelId)
+        setView('main')
+        await joinVoice(r.channelId, profile?.id ?? '')
+      }
+    } catch (e) { setError(errMsg(e)) }
+  }
+  async function pickGame() {
+    const g = await askText('À quoi tu joues ?', profile?.activity?.name ?? '', { label: 'Ça s’affiche à côté de ton pseudo. Laisse vide pour effacer.' })
+    if (g === null) return
+    try { await api.setActivity(g.trim() || null) ; await refreshServers(); await refreshMembers() } catch (e) { setError(errMsg(e)) }
   }
 
   if (!profile) return null
@@ -256,11 +325,12 @@ export default function Home() {
         {servers.map((s) => (
           <button
             key={s.id}
-            className={'rail-btn' + (s.id === server?.id ? ' active' : '')}
+            className={'rail-btn' + (s.id === server?.id ? ' active' : '') + ((s.boost?.level ?? 0) >= 2 ? ' boosted' : '')}
             title={s.name}
             onClick={() => { setSelId(s.id); setChanId(null); setView('channels'); setOpenMember(null); setMenu(false) }}
           >
             {s.icon_url ? <img src={s.icon_url} alt={s.name} className="rail-icon" /> : [...s.name][0]?.toUpperCase()}
+            {(s.boost?.level ?? 0) > 0 && <span className={'rail-boost l' + s.boost?.level} title={`Niveau ${s.boost?.level}`}><Icon name="rocket" size={10} /></span>}
             {s.channels.some((c) => unread[c.id] > 0) && s.id !== server?.id && <span className="badge">•</span>}
           </button>
         ))}
@@ -271,8 +341,11 @@ export default function Home() {
       <aside className="chanpanel">
         {server ? (
           <>
-            <button className="panel-head" style={headBg} onClick={() => setMenu((x) => !x)}>
+            <button className={'panel-head' + ((server.boost?.level ?? 0) >= 3 ? ' shine' : '')} style={headBg} onClick={() => setMenu((x) => !x)}>
               <span className="ellipsis">{server.name}</span>
+              {(server.boost?.level ?? 0) > 0 && <span className="level-pill"><Icon name="rocket" size={11} /> {server.boost?.level}</span>}
+              <span style={{ flex: 1 }} />
+              {server.invite && <span className="head-ico" title="Inviter des gens" onClick={(e) => { e.stopPropagation(); copyFullInvite() }}><Icon name="userplus" size={18} /></span>}
               <Icon name={menu ? 'x' : 'chevron'} size={18} />
             </button>
             {menu && (
@@ -286,6 +359,9 @@ export default function Home() {
               </div>
             )}
             <div className="panel-scroll">
+              <button className="nav-item" onClick={() => setEventsOpen(true)}><Icon name="calendar" size={20} /> Événements</button>
+              <button className="nav-item" onClick={() => setBoostOpen(true)}><Icon name="rocket" size={20} /> Boosts de serveur</button>
+              <div className="nav-sep" />
               {(server.description || server.settings?.motto) && <div className="panel-desc muted">{server.settings?.motto || server.description}</div>}
               {newChannel !== null && (
                 <form
@@ -293,8 +369,9 @@ export default function Home() {
                   style={{ margin: '6px 0' }}
                   onSubmit={(e) => {
                     e.preventDefault()
-                    void act(() => api.createChannel(server.id, newChannel, newChannelType))
+                    void act(() => api.createChannel(server.id, newChannel, newChannelType, '', newPrivate && profile.founder ? { private: true } : {}))
                     setNewChannel(null)
+                    setNewPrivate(false)
                   }}
                 >
                   <input value={newChannel} onChange={(e) => setNewChannel(e.target.value)} placeholder="nom-du-salon" maxLength={32} autoFocus />
@@ -302,6 +379,7 @@ export default function Home() {
                     <option value="text">Texte</option>
                     <option value="voice">Vocal</option>
                   </select>
+                  {profile.founder && <label className="perm" style={{ margin: 0 }} title="Salon privé : invisible pour tous, sauf les personnes que tu emmènes"><input type="checkbox" checked={newPrivate} onChange={(e) => setNewPrivate(e.target.checked)} /><span>👑 privé</span></label>}
                   <button className="small">OK</button>
                 </form>
               )}
@@ -316,22 +394,35 @@ export default function Home() {
                   <div className="channels">
                     {g.list.filter((c) => !closed[g.name] || c.id === channel?.id).map((c) => (
                       <div key={c.id}>
-                        <div className={'channel' + (c.id === channel?.id ? ' active' : '')}>
+                        <div className={'channel' + (c.id === channel?.id ? ' active' : '') + (c.type === 'voice' && (server.voice?.[c.id]?.length ?? 0) > 0 ? ' live' : '') + (c.private ? ' private' : '')}>
                           <button className={'chan-name' + (unread[c.id] > 0 && c.id !== channel?.id ? ' unread' : '')} onClick={() => { setChanId(c.id); setView('main'); clearChan(c.id) }}>
-                            <Icon name={c.type === 'voice' ? 'speaker' : c.readonly ? 'megaphone' : (c.roles?.length ? 'lock' : 'hash')} size={18} />
+                            <Icon name={c.type === 'voice' ? ((server.voice?.[c.id]?.length ?? 0) > 0 ? 'volumehigh' : 'speaker') : c.readonly ? 'megaphone' : (c.private || c.roles?.length ? 'lock' : 'hash')} size={18} />
                             <span className="ellipsis" style={{ flex: 1 }}>{c.name}</span>
+                            {c.type === 'voice' && server.voiceSince?.[c.id] && <ChanTimer since={server.voiceSince[c.id]} />}
                             {pings[c.id] > 0 && c.id !== channel?.id ? <span className="badge">@{pings[c.id]}</span> : unread[c.id] > 0 && c.id !== channel?.id && <span className="dotbadge" />}
                           </button>
+                          <span className="chan-actions">
+                            {c.type === 'voice' && <button className="iconbtn" title="Discussion du salon vocal" onClick={() => { setChanId(c.id); setVoiceChat(c.id); setView('main') }}><Icon name="message" size={15} /></button>}
+                            {(c.type === 'voice' || server.invite) && <button className="iconbtn" title="Inviter" onClick={() => (c.type === 'voice' ? setInviteFor(c.id) : copyFullInvite())}><Icon name="userplus" size={15} /></button>}
+                            {canSettings && <button className="iconbtn" title="Paramètres" onClick={() => setSettings(true)}><Icon name="gear" size={15} /></button>}
+                          </span>
                         </div>
+                        {c.type === 'voice' && (c.status || (server.voice?.[c.id]?.length ?? 0) > 0) && (
+                          <button className="chan-status" onClick={async () => { const t = await askText('Statut du salon', c.status ?? '', { label: 'Ex. « On joue à Roblox ». Il disparaît quand le salon se vide.' }); if (t !== null) void api.setVoiceStatus(c.id, t).then(refreshServers).catch((e) => setError(errMsg(e))) }}>
+                            {c.status || 'Définir un statut de salon'} <Icon name="edit" size={11} />
+                          </button>
+                        )}
                         {c.type === 'voice' &&
                           (server.voice?.[c.id] ?? []).map((p) => {
                             const m = members.find((x) => x.id === p.userId)
                             return (
                               <div key={p.userId} className={'voice-user' + (v.speaking.includes(p.userId) ? ' speaking' : '')}>
-                                <Avatar url={m?.avatar_url ?? null} name={m?.username ?? '?'} size={22} />
+                                <Avatar url={m?.avatar_url ?? null} name={m?.username ?? '?'} size={24} />
                                 <span className="ellipsis" style={{ flex: 1 }}>{m ? api.displayName(m) : '…'}</span>
+                                {p.screen && <span className="live-pill">EN DIRECT</span>}
                                 {p.deafened ? <Icon name="headphonesoff" size={14} /> : p.muted ? <Icon name="micoff" size={14} /> : null}
-                                {p.camera && <Icon name="camera" size={14} />}{p.screen && <Icon name="screen" size={14} />}{p.recording && <Icon name="record" size={14} />}
+                                {p.camera && <Icon name="camera" size={14} />}{p.recording && <Icon name="record" size={14} />}
+                                {m?.activity?.name && <span className="vu-game" title={`Joue à ${m.activity.name}`}><Icon name="gamepad" size={14} /></span>}
                               </div>
                             )
                           })}
@@ -367,15 +458,25 @@ export default function Home() {
           </>
         )}
 
-        {/* Barre d'appel */}
+        {/* Panneau d'appel (comme Discord) */}
         {v.channelId && (
           <div className="callbar">
-            <div className="state">Vocal connecté</div>
-            <div className="sub ellipsis">{callChan?.name ?? '…'}{callServer ? ` / ${callServer.name}` : ''}</div>
-            <div className="row">
-              <button className="iconbtn" title="Revenir au salon vocal" onClick={() => { if (callServer) { setSelId(callServer.id); setChanId(v.channelId); setView('main') } }}><Icon name="speaker" size={18} /></button>
-              <span style={{ flex: 1 }} />
+            {v.screen && v.streamName && (
+              <div className="call-app"><span className="ellipsis">{v.streamName}</span><button className="iconbtn" title="Arrêter le stream" onClick={stopScreen}><Icon name="screen" size={16} /></button></div>
+            )}
+            <div className="call-top">
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div className="state"><Icon name="signal" size={14} /> Voix connectée</div>
+                <button className="sub ellipsis call-link" onClick={() => { if (callServer) { setSelId(callServer.id); setChanId(v.channelId); setView('main') } }} title="Revenir au salon vocal">{callChan?.name ?? '…'}{callServer ? ` / ${callServer.name}` : ''}</button>
+              </div>
+              <span className={'ping' + ((v.ping ?? 0) > 200 ? ' bad' : (v.ping ?? 0) > 100 ? ' mid' : '')} title={v.ping != null ? `Latence : ${v.ping} ms` : 'Latence…'}><Icon name="signal" size={18} /></span>
               <button className="iconbtn" title="Quitter le vocal" onClick={() => void leaveVoice()}><Icon name="phoneoff" size={18} /></button>
+            </div>
+            <div className="call-btns">
+              <button title={v.camera ? 'Éteindre la caméra' : 'Allumer la caméra'} className={v.camera ? 'on' : ''} onClick={() => void toggleCamera()}><Icon name="camera" size={18} /></button>
+              <button title={v.screen ? 'Arrêter le partage' : 'Partager ton écran'} className={v.screen ? 'on green' : ''} disabled={!canShareScreen() && !desktop()} onClick={() => (v.screen ? stopScreen() : desktop() ? setPickerOpen(true) : void startScreen())}><Icon name="screen" size={18} /></button>
+              <button title="Soundboard et clips" onClick={() => { if (callServer) { setSelId(callServer.id); setChanId(v.channelId); setView('main') } }}><Icon name="volume" size={18} /></button>
+              <button title="Inviter dans le salon" onClick={() => v.channelId && setInviteFor(v.channelId)}><Icon name="userplus" size={18} /></button>
             </div>
           </div>
         )}
@@ -386,7 +487,7 @@ export default function Home() {
             <Avatar url={profile.avatar_url} name={profile.username} status={profile.status} size={34} frame={profile.frame} />
             <span style={{ minWidth: 0 }}>
               <div className={'name ellipsis ' + (fxClass(profile.name_fx) ?? '')} style={styleOf(profile)}>{profile.username}</div>
-              <div className="sub ellipsis">{profile.custom_status ? `${profile.custom_status.emoji} ${profile.custom_status.text}` : statusLabel(profile.status)}</div>
+              <div className="sub ellipsis">{profile.activity?.name ? <><Icon name="gamepad" size={12} /> {profile.activity.name}</> : profile.custom_status ? `${profile.custom_status.emoji} ${profile.custom_status.text}` : statusLabel(profile.status)}</div>
             </span>
           </button>
           <button className={'iconbtn' + (v.muted ? ' on' : '')} title={v.muted ? 'Réactiver le micro' : 'Couper le micro'} onClick={toggleMute} disabled={!v.channelId}><Icon name={v.muted ? 'micoff' : 'mic'} size={20} /></button>
@@ -400,6 +501,7 @@ export default function Home() {
                 </button>
               ))}
               <div className="sep" />
+              <button onClick={() => void pickGame()}><Icon name="gamepad" size={16} /> {profile.activity?.name ? `Joue à ${profile.activity.name} (changer)` : 'Définir mon jeu en cours'}</button>
               <Link to="/profile"><button><Icon name="gear" size={16} /> Mon profil</button></Link>
               <Link to="/boutique"><button><Icon name="coin" size={16} /> Boutique</button></Link>
               {profile.founder && <Link to="/admin"><button className="gold">👑 Panneau fondateur</button></Link>}
@@ -434,9 +536,10 @@ export default function Home() {
           )
         ) : server && channel ? (
           channel.type === 'voice' ? (
-            <VoiceRoom key={channel.id} server={server} channel={channel} me={profile} members={members} />
+            <VoiceRoom key={channel.id} server={server} channel={channel} me={profile} members={members} onChanged={() => void refreshServers()} startChat={voiceChat === channel.id} />
           ) : (
-            <ChatView key={channel.id} server={server} channel={channel} me={profile} members={members} onChanged={() => void refreshServers()} onJump={(cid) => { setChanId(cid); clearChan(cid) }} />
+            <ChatView key={channel.id} server={server} channel={channel} me={profile} members={members} onChanged={() => void refreshServers()} onJump={(cid) => { setChanId(cid); clearChan(cid) }}
+              onAction={(a) => { if (a === 'invite') copyFullInvite(); else if (a === 'icon') setSettings(true); else if (a === 'boost') setBoostOpen(true); else { setNewChannelType('voice'); setNewChannel('') } }} />
           )
         ) : (
           <div className="chat-body">
@@ -464,9 +567,9 @@ export default function Home() {
                   <button key={m.id} className={'member' + (m.status === 'offline' ? ' off' : '')} onClick={() => setOpenMember(m.id)}>
                     <Avatar url={m.avatar_url} name={m.username} status={m.status} size={34} frame={m.frame} />
                     <span style={{ minWidth: 0 }}>
-                      <span className={'ellipsis ' + (fxClass(m.name_fx) ?? '')} style={{ display: 'block', ...css }}>{api.displayName(m)}</span>
+                      <span className={'ellipsis ' + (fxClass(m.name_fx) ?? '')} style={{ display: 'block', ...css }}>{api.displayName(m)}{m.founder && <span className="crown" title="Fondateur"> 👑</span>}</span>
                       {m.title && <span className="title-tag" style={{ display: 'block', margin: 0 }}>{m.title}</span>}
-                      {m.custom_status && <span className="muted ellipsis" style={{ display: 'block', fontSize: 12 }}>{m.custom_status.emoji} {m.custom_status.text}</span>}
+                      {m.activity?.name ? <span className="muted ellipsis activity" style={{ display: 'block', fontSize: 12 }}><Icon name="gamepad" size={12} /> {m.activity.name}</span> : m.custom_status && <span className="muted ellipsis" style={{ display: 'block', fontSize: 12 }}>{m.custom_status.emoji} {m.custom_status.text}</span>}
                     </span>
                   </button>
                 )
@@ -491,6 +594,23 @@ export default function Home() {
           onRefresh={async () => { await refreshServers(); await refreshMembers() }}
           onDeleted={() => { setSettings(false); void refreshServers() }}
         />
+      )}
+      {boostOpen && server && <BoostModal server={server} me={profile} onClose={() => setBoostOpen(false)} onChanged={() => void refreshServers()} />}
+      {eventsOpen && server && <EventsModal server={server} me={profile} onClose={() => setEventsOpen(false)} />}
+      {inviteFor && server && server.channels.find((c) => c.id === inviteFor) && (
+        <InviteVoiceModal server={server} channel={server.channels.find((c) => c.id === inviteFor) as api.Channel} me={profile} members={members} inVoice={(server.voice?.[inviteFor] ?? []).map((p) => p.userId)} onClose={() => setInviteFor(null)} />
+      )}
+      {pickerOpen && <ScreenPicker onClose={() => setPickerOpen(false)} onPick={async (id, name) => { await desktop()?.setSource(id); setStreamName(name); setPickerOpen(false); void startScreen() }} />}
+      {invite && (
+        <div className="invite-toast">
+          <Avatar url={invite.from.avatar_url} name={invite.from.username} size={42} frame={invite.from.frame} />
+          <div className="grow">
+            <b>{invite.founder ? '👑 ' : ''}{api.displayName(invite.from)}</b> t’invite dans <b>🔊 {invite.channelName}</b>
+            <div className="muted small">{invite.serverName}</div>
+          </div>
+          <button className="small" onClick={() => void answerInvite(true)}>Rejoindre</button>
+          <button className="small ghost" onClick={() => void answerInvite(false)}>Refuser</button>
+        </div>
       )}
       {modal && (
         <ServerModal

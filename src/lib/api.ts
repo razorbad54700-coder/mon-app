@@ -5,6 +5,7 @@ export type CustomStatus = { emoji: string; text: string }
 export type User = {
   id: string
   founder?: boolean
+  activity?: { name: string; since: number } | null
   username: string
   bio: string
   pronouns: string
@@ -70,7 +71,7 @@ export type Perms = Partial<Record<PermKey, boolean>>
 
 export type Role = { id: string; name: string; color: string; hoist: boolean; permissions: Perms; rank: number }
 export type Member = User & { roles: string[]; nick: string | null; joined: number; isOwner: boolean; timeoutUntil?: number | null }
-export type Channel = { id: string; name: string; type: 'text' | 'voice'; topic: string; slowmode: number; readonly: boolean; category?: string; nsfw?: boolean; userLimit?: number; roles?: string[] }
+export type Channel = { id: string; name: string; type: 'text' | 'voice'; topic: string; slowmode: number; readonly: boolean; category?: string; nsfw?: boolean; userLimit?: number; roles?: string[]; private?: boolean; allowed?: string[]; status?: string }
 export type Community = { enabled: boolean; rules: string; welcome: string; requireAccept: boolean; public: boolean }
 export type Sound = { id: string; name: string; emoji: string; url: string }
 export type VoiceParticipant = {
@@ -116,6 +117,9 @@ export type ServerInfo = {
   community: Community
   memberCount: number
   voice: Record<string, VoiceParticipant[]>
+  voiceSince?: Record<string, number>
+  boost?: { count: number; level: number }
+  voiceMax?: number
   sounds: Sound[]
 }
 export type DiscoverEntry = { id: string; name: string; description: string; icon_url: string | null; memberCount: number; joined: boolean }
@@ -268,8 +272,8 @@ export const discover = async () =>
   (await call<{ servers: DiscoverEntry[] }>('GET', '/discover')).servers.map((d) => ({ ...d, icon_url: absUrl(d.icon_url) }))
 export const joinPublic = (id: string) => srv(call('POST', `${S(id)}/join-public`))
 
-export const createChannel = (id: string, name: string, type: 'text' | 'voice' = 'text', topic = '') =>
-  srv(call('POST', `${S(id)}/channels`, { name, type, topic }))
+export const createChannel = (id: string, name: string, type: 'text' | 'voice' = 'text', topic = '', extra: { private?: boolean; allowed?: string[] } = {}) =>
+  srv(call('POST', `${S(id)}/channels`, { name, type, topic, ...extra }))
 export const updateChannel = (id: string, cid: string, patch: Partial<Pick<Channel, 'name' | 'topic' | 'slowmode' | 'readonly'>>) =>
   srv(call('PATCH', `${S(id)}/channels/${cid}`, patch))
 export const deleteChannel = (id: string, cid: string) => srv(call('DELETE', `${S(id)}/channels/${cid}`))
@@ -553,7 +557,7 @@ export function isNewer(a: string, b: string): boolean {
 // ---------- Fondateur ----------
 export const founderArrive = (serverId: string, force = false) => call<{ announced: boolean }>('POST', `/servers/${serverId}/arrive`, { force })
 export type AdminOverview = {
-  users: number; online: number; servers: number; messages: number; voiceNow: number; uptimeSec: number; signupCode: string | null
+  users: number; online: number; servers: number; messages: number; voiceNow: number; uptimeSec: number; signupCode: string | null; reports?: number
   shop: { id: string; name: string; emoji: string; slot: string; exclusive: boolean }[]
   badges: { id: string; name: string; emoji: string }[]
 }
@@ -561,7 +565,7 @@ export type AdminUser = {
   id: string; username: string; coins: number; created: number; lastSeen: number; status: string; items: number; badges: number
   disabled: boolean; founder: boolean; servers: number; avatar_url: string | null
 }
-export type AdminServer = { id: string; name: string; owner: string; members: number; channels: number; lockdown: boolean; mine: boolean; invite: string; icon_url: string | null }
+export type AdminServer = { id: string; name: string; owner: string; members: number; channels: number; lockdown: boolean; mine: boolean; invite: string; icon_url: string | null; boosts?: number }
 export const adminOverview = () => call<AdminOverview>('GET', '/admin/overview')
 export const adminUsers = async (q: string) => (await call<{ users: AdminUser[] }>('GET', `/admin/users?q=${encodeURIComponent(q)}`)).users
 export const adminGrant = (id: string, body: { coins?: number; items?: string[] | 'all'; badges?: string[] | 'all' }) => call<{ given: string[] }>('POST', `/admin/users/${id}/grant`, body)
@@ -573,3 +577,33 @@ export const adminEnterServer = (id: string) => call<{ server: ServerInfo }>('PO
 export const adminLockServer = (id: string) => call<{ lockdown: boolean }>('POST', `/admin/servers/${id}/lockdown`)
 export const adminDeleteServer = (id: string) => call<{ ok: boolean }>('POST', `/admin/servers/${id}/delete`)
 export const adminAnnounce = (text: string, serverId?: string) => call<{ reached: number }>('POST', '/admin/announce', { text, serverId })
+
+// ---------- Jeu en cours, boosts, événements, invitations vocales ----------
+export const setActivity = (name: string | null, auto = false) => call<{ activity: User['activity'] }>('POST', '/me/activity', { name, auto })
+export type BoostInfo = {
+  count: number; level: number; next: number | null; price: number; days: number; steps: number[]
+  perks: { level: number; text: string }[]; mine: number; boosters: { user: User; count: number }[]; realMoney: boolean
+}
+export const getBoosts = (id: string) => call<BoostInfo>('GET', `${S(id)}/boosts`)
+export const boostServer = (id: string, count = 1, method: 'coins' | 'card' = 'coins') => call<{ ok: boolean; level: number; coins: number }>('POST', `${S(id)}/boost`, { count, method })
+export type ServerEvent = { id: string; title: string; description: string; start: number; channelId: string | null; creator: string; creatorName: string; interested: number; mine: boolean }
+export const listEvents = async (id: string) => (await call<{ events: ServerEvent[] }>('GET', `${S(id)}/events`)).events
+export const createEvent = (id: string, e: { title: string; description: string; start: number; channelId?: string | null }) => call<{ event: ServerEvent }>('POST', `${S(id)}/events`, e)
+export const toggleInterest = (id: string, eid: string) => call<{ mine: boolean; interested: number }>('POST', `${S(id)}/events/${eid}/interest`)
+export const deleteEvent = (id: string, eid: string) => call<{ ok: boolean }>('DELETE', `${S(id)}/events/${eid}`)
+export const setVoiceStatus = (cid: string, text: string) => call<{ ok: boolean }>('PUT', `/voice/${cid}/status`, { text })
+export const inviteToVoice = (userId: string, channelId: string) => call<{ invited?: boolean; moved?: boolean }>('POST', '/voice/invite', { userId, channelId })
+export const answerVoiceInvite = async (id: string, accept: boolean) => {
+  const r = await call<{ channelId?: string; server?: ServerInfo }>('POST', `/voice/invite/${id}/${accept ? 'accept' : 'decline'}`)
+  return r.channelId ? { channelId: r.channelId, serverId: r.server?.id ?? '' } : null
+}
+export const reportStream = (userId: string, reason: string) => call<{ ok: boolean }>('POST', '/voice/report', { userId, reason })
+export const pingServer = async () => {
+  const t = performance.now()
+  await fetch(getServerAddress() + '/api/ping', { cache: 'no-store' })
+  return Math.round(performance.now() - t)
+}
+export type StreamReport = { id: string; by: string; byName: string; target: string; targetName: string; serverName: string; reason: string; at: number }
+export const adminReports = async () => (await call<{ reports: StreamReport[] }>('GET', '/admin/reports')).reports
+export const adminDeleteReport = (id: string) => call<{ ok: boolean }>('POST', `/admin/reports/${id}/delete`)
+export const adminBoostServer = (id: string, count: number) => call<{ level: number; count: number }>('POST', `/admin/servers/${id}/boost`, { count })

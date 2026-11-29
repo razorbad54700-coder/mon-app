@@ -77,7 +77,7 @@ Pour que tes amis se connectent de chez eux :
      (virgule à la ligne d'avant !). Relance le serveur.
   2. Chaque fois que tu lances « Build Windows » / « Build Android » sur GitHub, une « Release » est créée ou mise
      à jour à partir du numéro "version" de package.json.
-  3. Pour publier une mise à jour : change "version" dans package.json (ex. 0.10.0 -> 0.11.0), lance les builds.
+  3. Pour publier une mise à jour : change "version" dans package.json (ex. 0.11.0 -> 0.12.0), lance les builds.
      Les applis des amis affichent alors un bandeau « Nouvelle version disponible » avec le bouton Télécharger.
   (Le remplacement du .exe se fait à la main : télécharger, lancer la nouvelle version.)
 
@@ -92,6 +92,13 @@ Pour que tes amis se connectent de chez eux :
     (Il faudrait un nom de domaine à toi et un tunnel Cloudflare « nommé ».)
   - Autre solution possible : playit.gg (outil à installer, adresse plus stable mais sans https d'après leur
     documentation : à vérifier chez eux). Dans ce cas tape l'adresse avec son port dans l'appli (ex. xxx.ply.gg:1234).
+
+NOUVEAUTES PHASE 11
+-------------------
+- Boosts de serveur : payés avec les pièces de la boutique (le paiement par carte n'est pas encore branché).
+  Un boost coûte 400 pièces et dure 30 jours (constantes BOOST_PRICE et BOOST_DAYS en haut de la section boosts dans server.js).
+- Evenements de serveur (création : permission "gérer le serveur").
+- Salons privés du fondateur, invitations dans le vocal, signalements de streams (visibles dans le panneau fondateur).
 
 COMPTE FONDATEUR
 ----------------

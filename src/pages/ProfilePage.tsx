@@ -7,7 +7,7 @@ import { FONTS, FONT_LABELS, gradientCss, nameStyle } from '../lib/nameStyle'
 import ColorsEditor from '../components/ColorsEditor'
 import { SCREEN_PRESETS, setPrefs, usePrefs } from '../lib/prefs'
 import { applyVolume } from '../lib/voice'
-import { playMessageSound } from '../lib/sounds'
+import { playMessageSound, playUi } from '../lib/sounds'
 import GamesTab from '../components/GamesTab'
 import AccountTab from '../components/AccountTab'
 
@@ -219,6 +219,7 @@ export default function ProfilePage() {
             <input type="range" min={13} max={20} value={prefs.fontSize} onChange={(e) => setPrefs({ fontSize: Number(e.target.value) })} />
             <label className="perm"><input type="checkbox" checked={prefs.compact} onChange={(e) => setPrefs({ compact: e.target.checked })} /><span>Mode compact (messages plus serrés)</span></label>
             <label className="perm"><input type="checkbox" checked={prefs.reduceMotion} onChange={(e) => setPrefs({ reduceMotion: e.target.checked })} /><span>Réduire les animations</span></label>
+            <label className="perm"><input type="checkbox" checked={prefs.uiSounds} onChange={(e) => { setPrefs({ uiSounds: e.target.checked }); if (e.target.checked) playUi('unmute') }} /><span>Sons du vocal (micro, sourdine, partage d’écran, entrées et sorties)</span></label>
             <label className="perm"><input type="checkbox" checked={prefs.messageSound} onChange={(e) => { setPrefs({ messageSound: e.target.checked }); if (e.target.checked) playMessageSound() }} /><span>Son quand un message arrive dans un autre salon</span></label>
             <label className="perm"><input type="checkbox" checked={prefs.notify} onChange={(e) => { setPrefs({ notify: e.target.checked }); if (e.target.checked && typeof Notification !== 'undefined' && Notification.permission === 'default') void Notification.requestPermission() }} /><span>Notifications du système (mentions et messages privés quand la fenêtre n&apos;est pas au premier plan)</span></label>
             <p className="muted">Ces réglages sont gardés sur cet appareil.</p>

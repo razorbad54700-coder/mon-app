@@ -56,6 +56,15 @@ Onglet **Actions** de GitHub → **Build Windows (.exe)** / **Build Android (.ap
 - Les builds publient une Release GitHub ; avec `"githubRepo"` dans `config.json`, les applis affichent « Nouvelle version disponible ».
 - Les limites par IP utilisent la vraie adresse du visiteur derrière le tunnel ; l'adresse saisie sans `http(s)://` devient https pour un nom de domaine.
 
+## Phase 11 — Look « pro », salon vocal façon Discord, boosts, événements
+- **Nouveau design** (`src/ui.css`) : barre latérale avec cartes flottantes, rail de serveurs avec pastille, menus et fenêtres soignés, animations douces.
+- **Écran de bienvenue** (« Bienvenue sur <serveur> » + 5 actions : inviter, icône, premier message, salon vocal, boosts) dans un salon vide.
+- **Événements** et **Boosts de serveur** dans la barre latérale. Boosts achetés avec les **pièces de la boutique** (niveaux 1/2/3 : salon vocal plus grand, cadre doré, nom animé). ⚠️ Le paiement **par carte n'est pas branché** (le bouton le dit clairement) : il faudrait un vrai compte de paiement (Stripe…).
+- **Jeu en cours** (« Roblox ») affiché sous ton pseudo, dans la liste des membres et dans le vocal : détecté automatiquement dans l'appli PC (Windows), ou à choisir à la main (menu en bas à gauche).
+- **Salon vocal** : grille de tuiles (avatars sur fond coloré, tuile « EN DIRECT »), clic sur un stream = agrandi avec vignettes en bas, clic droit sur un stream (arrêter le plein écran, changer de stream, qualité, partager l'audio, fenêtre séparée, plus d'options, signaler un problème), minuteur vert, statut du salon, discussion écrite du vocal (icône message), inviter des gens dans le vocal.
+- **Sons de l'interface** (micro/sourdine, partage d'écran, entrées/sorties) synthétisés, réglables dans le profil.
+- **Fondateur** : salons **privés** (case « 👑 privé » à la création d'un salon), et il peut **emmener** n'importe quel compte directement dans son vocal (sans demander) ; onglet **Signalements** et **Offrir des boosts** dans le panneau fondateur ; nouvelle animation d'arrivée cinématique (éclairs, onde de choc, couronne, fanfare).
+
 ## 👑 Compte Fondateur (MP4_MC)
 
 Un compte spécial est **codé en dur** dans `serveur/server.js` (constante `FOUNDER`) et **recréé à chaque démarrage** : il est donc toujours là, même si `data.json` est supprimé ou restauré d'une vieille sauvegarde.

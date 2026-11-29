@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import * as api from '../lib/api'
 import { useAuth } from '../lib/auth'
+import { askText } from '../lib/dialog'
 
-type Tab = 'overview' | 'users' | 'servers' | 'announce'
+type Tab = 'overview' | 'users' | 'servers' | 'reports' | 'announce'
 
 const fmtUp = (s: number) => `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`
 
@@ -12,10 +13,10 @@ export default function AdminPage() {
   const [tab, setTab] = useState<Tab>('overview')
   const [ov, setOv] = useState<api.AdminOverview | null>(null)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
-  const say = (ok: boolean, text: string) => setMsg({ ok, text })
-  const fail = (e: unknown) => say(false, e instanceof Error ? e.message : 'Erreur')
+  const say = useCallback((ok: boolean, text: string) => setMsg({ ok, text }), [])
+  const fail = useCallback((e: unknown) => say(false, e instanceof Error ? e.message : 'Erreur'), [say])
 
-  useEffect(() => { api.adminOverview().then(setOv).catch(fail) }, [])
+  useEffect(() => { api.adminOverview().then(setOv).catch(fail) }, [fail])
   if (!profile?.founder) return <Navigate to="/" replace />
 
   return (
@@ -26,7 +27,7 @@ export default function AdminPage() {
           <Link to="/"><button className="ghost small">Retour</button></Link>
         </div>
         <div className="tabs">
-          {([['overview', '📊 Aperçu'], ['users', '👥 Joueurs'], ['servers', '🏰 Serveurs'], ['announce', '📢 Annonce']] as [Tab, string][]).map(([id, l]) => (
+          {([['overview', '📊 Aperçu'], ['users', '👥 Joueurs'], ['servers', '🏰 Serveurs'], ['reports', ov?.reports ? `🚩 Signalements (${ov.reports})` : '🚩 Signalements'], ['announce', '📢 Annonce']] as [Tab, string][]).map(([id, l]) => (
             <button key={id} className={tab === id ? 'on' : 'ghost'} onClick={() => { setTab(id); setMsg(null) }}>{l}</button>
           ))}
         </div>
@@ -40,6 +41,7 @@ export default function AdminPage() {
               <div className="stat"><b>{ov.messages}</b>messages</div>
               <div className="stat"><b>{ov.voiceNow}</b>en vocal</div>
               <div className="stat"><b>{fmtUp(ov.uptimeSec)}</b>serveur allumé</div>
+              <div className="stat"><b>{ov.reports ?? 0}</b>signalements</div>
             </div>
             <p className="muted">Code d’inscription : <b>{ov.signupCode ?? 'aucun'}</b></p>
             <p className="muted">Tu as toutes les permissions sur tous les serveurs où tu es entré, la boutique est gratuite pour toi, et personne ne peut te bannir, exclure ou mettre en pause.</p>
@@ -47,6 +49,7 @@ export default function AdminPage() {
         )}
         {tab === 'users' && ov && <Users ov={ov} say={say} fail={fail} />}
         {tab === 'servers' && <Servers say={say} fail={fail} />}
+        {tab === 'reports' && <Reports say={say} fail={fail} onCount={(n) => setOv((o) => (o ? { ...o, reports: n } : o))} />}
         {tab === 'announce' && <Announce say={say} fail={fail} />}
       </div>
     </div>
@@ -126,11 +129,39 @@ function Servers({ say, fail }: P) {
             <div className="muted">par {s.owner} · {s.members} membres · {s.channels} salons · code {s.invite}</div>
           </div>
           <button className="small" onClick={() => void run(() => api.adminEnterServer(s.id), s.mine ? 'Entrée annoncée 👑' : 'Tu as rejoint le serveur 👑 (il apparaît dans ta liste)')}>{s.mine ? '👑 Refaire mon entrée' : 'Entrer'}</button>
+          <button className="small ghost" title="Offrir des boosts à ce serveur" onClick={() => void (async () => {
+            const n = await askText('Offrir des boosts', '5', { label: `Combien de boosts pour « ${s.name} » ? (1 à 20)` })
+            if (n === null) return
+            await run(async () => { const r = await api.adminBoostServer(s.id, Number(n) || 0); say(true, `🚀 ${r.count} boost(s) actifs, niveau ${r.level}`) }, 'Boosts offerts 🚀')
+          })()}>🚀 Boosts</button>
           <button className="small ghost" onClick={() => void run(() => api.adminLockServer(s.id), 'Verrouillage inversé')}>🔒</button>
           <button className="small danger" onClick={() => { if (confirm(`Supprimer DÉFINITIVEMENT « ${s.name} » ?`)) void run(() => api.adminDeleteServer(s.id), 'Serveur supprimé') }}>Supprimer</button>
         </div>
       ))}
       {!list.length && <p className="muted">Aucun serveur.</p>}
+    </>
+  )
+}
+
+function Reports({ say, fail, onCount }: P & { onCount: (n: number) => void }) {
+  const [list, setList] = useState<api.StreamReport[] | null>(null)
+  const countRef = useRef(onCount)
+  countRef.current = onCount
+  const load = useCallback(() => { api.adminReports().then((r) => { setList(r); countRef.current(r.length) }).catch(fail) }, [fail])
+  useEffect(load, [load])
+  return (
+    <>
+      <p className="muted">Les problèmes signalés depuis le clic droit sur un stream. Tu peux effacer un signalement une fois traité.</p>
+      {list?.length === 0 && <p className="muted">Aucun signalement 🎉</p>}
+      {list?.map((r) => (
+        <div key={r.id} className="urow">
+          <div className="grow">
+            <b>{r.targetName}</b> <span className="muted">signalé par {r.byName} · {r.serverName || '—'} · {new Date(r.at).toLocaleString('fr-FR')}</span>
+            <div>{r.reason}</div>
+          </div>
+          <button className="small ghost" onClick={() => { api.adminDeleteReport(r.id).then(() => { say(true, 'Signalement effacé'); load() }).catch(fail) }}>Effacer</button>
+        </div>
+      ))}
     </>
   )
 }

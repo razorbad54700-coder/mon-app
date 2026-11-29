@@ -1,3 +1,4 @@
+import { askText } from '../lib/dialog'
 import { useEffect, useState } from 'react'
 import * as api from '../lib/api'
 import Avatar from './Avatar'
@@ -145,7 +146,7 @@ export default function MemberCard({
             <button className="small danger" onClick={() => { if (confirm(`Exclure ${member.username} ?`)) void run(async () => { await api.kickMember(server.id, member.id); onClose() }) }}>Exclure</button>
           )}
           {!mine && p.ban_members && above && (
-            <button className="small danger" onClick={() => { const r = prompt(`Bannir ${member.username} ? Raison (facultatif) :`); if (r === null) return; const h = prompt('Durée en heures (0 = définitif) :', '0'); if (h === null) return; void run(async () => { await api.banMember(server.id, member.id, r, Number(h) || 0); onClose() }) }}>Bannir</button>
+            <button className="small danger" onClick={() => void (async () => { const r = await askText(`Bannir ${member.username} ? Raison (facultatif)`); if (r === null) return; const h = await askText('Durée en heures (0 = définitif)', '0'); if (h === null) return; void run(async () => { await api.banMember(server.id, member.id, r, Number(h) || 0); onClose() }) })()}>Bannir</button>
           )}
           <button className="small ghost" onClick={onClose}>Fermer</button>
         </div>

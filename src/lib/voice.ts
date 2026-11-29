@@ -3,8 +3,8 @@
 import { useEffect, useState } from 'react'
 import * as api from './api'
 import { subscribe } from './events'
-import { SCREEN_PRESETS, getPrefs } from './prefs'
-import { playBuiltin, playUrl } from './sounds'
+import { SCREEN_PRESETS, getPrefs, setPrefs } from './prefs'
+import { playBuiltin, playUi, playUrl } from './sounds'
 
 export type VoiceState = {
   channelId: string | null
@@ -22,6 +22,9 @@ export type VoiceState = {
   recording: boolean
   clip: { blob: Blob; url: string } | null
   error: string | null
+  streamName: string | null // nom de la fenêtre / de l'écran partagé
+  screenAudio: boolean // le son du partage est-il envoyé ?
+  ping: number | null
 }
 
 const initial: VoiceState = {
@@ -40,6 +43,9 @@ const initial: VoiceState = {
   recording: false,
   clip: null,
   error: null,
+  streamName: null,
+  screenAudio: false,
+  ping: null,
 }
 
 let state: VoiceState = initial
@@ -89,6 +95,8 @@ let joinedAt = 0
 let mutedBeforeDeafen = false
 let iceServers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }]
 let audioCtx: AudioContext | null = null
+let pingTimer: ReturnType<typeof setInterval> | null = null
+let nextStreamName: string | null = null
 
 const sendSignal = (to: string, data: unknown) => {
   api.sendSignal(to, data).catch(() => {})
@@ -279,6 +287,8 @@ async function handleSignal(from: string, data: { description?: RTCSessionDescri
 }
 
 function cleanup() {
+  if (pingTimer) clearInterval(pingTimer)
+  pingTimer = null
   for (const id of [...peers.keys()]) dropPeer(id)
   monitors.forEach((stop) => stop())
   monitors.clear()
@@ -292,6 +302,14 @@ function cleanup() {
 }
 
 function onParticipants(list: api.VoiceParticipant[]) {
+  const prev = state.participants
+  for (const p of list) {
+    if (p.userId === myId) continue
+    const old = prev.find((x) => x.userId === p.userId)
+    if (!old && Date.now() - joinedAt > 1500) playUi('userJoin')
+    else if (old && p.screen !== old.screen) playUi(p.screen ? 'streamStart' : 'streamStop')
+  }
+  for (const p of prev) if (p.userId !== myId && !list.some((x) => x.userId === p.userId)) playUi('userLeave')
   set({ participants: list })
   for (const p of list) {
     if (p.userId === myId || !p.screenStreamId) continue
@@ -364,6 +382,10 @@ export async function joinVoice(channelId: string, userId: string) {
     })
     if (local.getAudioTracks().length) monitor(userId, local)
     for (const p of participants) if (p.userId !== userId) createPeer(p.userId)
+    playUi('join')
+    const measure = () => void api.pingServer().then((ms) => set({ ping: ms })).catch(() => set({ ping: null }))
+    measure()
+    pingTimer = setInterval(measure, 8000)
   } catch (e) {
     cleanup()
     set({ ...initial, error: errMsg(e) })
@@ -374,6 +396,7 @@ export async function leaveVoice() {
   const had = state.channelId
   cleanup()
   set({ ...initial })
+  if (had) playUi('leave')
   if (had) await api.leaveVoiceChannel().catch(() => {})
 }
 
@@ -388,8 +411,8 @@ function applyMute() {
 
 export function toggleMute() {
   if (!state.channelId) return
-  if (state.deafened) set({ deafened: false, muted: false })
-  else set({ muted: !state.muted })
+  if (state.deafened) { set({ deafened: false, muted: false }); playUi('undeafen') }
+  else { set({ muted: !state.muted }); playUi(state.muted ? 'mute' : 'unmute') }
   applyMute()
   pushState()
 }
@@ -398,9 +421,11 @@ export function toggleDeafen() {
   if (!state.channelId) return
   if (state.deafened) {
     set({ deafened: false, muted: mutedBeforeDeafen })
+    playUi('undeafen')
   } else {
     mutedBeforeDeafen = state.muted
     set({ deafened: true, muted: true })
+    playUi('deafen')
   }
   applyMute()
   pushState()
@@ -527,7 +552,7 @@ export async function startScreen() {
   const pr = getPrefs()
   const preset = SCREEN_PRESETS[pr.screenPreset] ?? SCREEN_PRESETS['1080p60']
   try {
-    const s = await captureScreen(preset, pr.screenAudio)
+    const s = await captureScreen(preset, true)
     const vt = s.getVideoTracks()[0]
     if (!vt) {
       s.getTracks().forEach((t) => t.stop())
@@ -536,8 +561,12 @@ export async function startScreen() {
     vt.contentHint = 'motion'
     vt.onended = () => stopScreen()
     screenStream = s
+    const at = s.getAudioTracks()
+    at.forEach((t) => { t.enabled = pr.screenAudio })
     for (const p of peers.values()) addScreenToPeer(p)
-    set({ screen: true, localScreen: s, error: null })
+    set({ screen: true, localScreen: s, error: null, streamName: nextStreamName || (vt.label && !/^(screen|web-contents)/i.test(vt.label) ? vt.label : 'Ton écran'), screenAudio: at.length > 0 && pr.screenAudio })
+    nextStreamName = null
+    playUi('streamStart')
     pushState()
   } catch (e) {
     if (e instanceof DOMException && e.name === 'AbortError') return
@@ -559,7 +588,8 @@ export function stopScreen() {
     p.screenSenders = []
   }
   screenStream = null
-  set({ screen: false, localScreen: null })
+  set({ screen: false, localScreen: null, streamName: null, screenAudio: false })
+  playUi('streamStop')
   pushState()
 }
 
@@ -626,4 +656,26 @@ export const stopClip = () => stopClipRecorder(true)
 export function discardClip() {
   if (state.clip) URL.revokeObjectURL(state.clip.url)
   if (state.clip) set({ clip: null })
+}
+
+// ----- Réglages du partage d'écran en direct -----
+export const setStreamName = (n: string | null) => { nextStreamName = n }
+
+export async function setScreenQuality(presetId: string) {
+  setPrefs({ screenPreset: presetId })
+  const preset = SCREEN_PRESETS[presetId]
+  if (!preset || !screenStream) return
+  const vt = screenStream.getVideoTracks()[0]
+  try {
+    await vt?.applyConstraints({ width: { ideal: preset.width }, height: { ideal: preset.height }, frameRate: { ideal: preset.fps, max: preset.fps } })
+  } catch { /* la source garde sa résolution */ }
+  for (const p of peers.values()) for (const sender of p.screenSenders) if (sender.track?.kind === 'video') void tuneSender(sender)
+}
+
+export function toggleScreenAudio() {
+  const tracks = screenStream?.getAudioTracks() ?? []
+  if (!tracks.length) return set({ error: "Aucun son n'a pu être capturé avec ce partage (essaie de partager l'écran entier ou une autre fenêtre)." })
+  const on = !tracks[0].enabled
+  tracks.forEach((t) => { t.enabled = on })
+  set({ screenAudio: on })
 }
