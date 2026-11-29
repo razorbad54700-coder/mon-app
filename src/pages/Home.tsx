@@ -15,6 +15,7 @@ import { subscribe } from '../lib/events'
 import { leaveVoice, toggleDeafen, toggleMute, useVoice } from '../lib/voice'
 import { STATUSES, fxClass, gradientCss, statusLabel, styleOf } from '../lib/nameStyle'
 import Icon from '../components/Icon'
+import FounderArrival from '../components/FounderArrival'
 
 type View = 'channels' | 'main' | 'members'
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : 'Erreur')
@@ -45,9 +46,22 @@ export default function Home() {
   const [pending, setPending] = useState(0)
   const [menu, setMenu] = useState(false)
   const [pop, setPop] = useState(false)
+  const [arrival, setArrival] = useState<{ server: string; who: string; welcome?: boolean } | null>(null)
   const [closed, setClosed] = useState<Record<string, boolean>>({})
 
   const server = selId === '__home' ? null : servers.find((s) => s.id === selId) ?? servers[0] ?? null
+
+  // Le fondateur : annonce spectaculaire à chaque arrivée sur un serveur (le serveur limite à 1 fois / 5 min)
+  const curServerId = server?.id
+  useEffect(() => {
+    if (profile.founder && curServerId) void api.founderArrive(curServerId).catch(() => undefined)
+  }, [curServerId, profile.founder])
+  // Et un accueil royal à la connexion
+  useEffect(() => {
+    if (!profile.founder) return
+    try { if (sessionStorage.getItem('founderWelcome')) return; sessionStorage.setItem('founderWelcome', '1') } catch { /* ignoré */ }
+    setArrival({ server: '', who: profile.username, welcome: true })
+  }, [profile.founder, profile.username])
   const channel = server?.channels.find((c) => c.id === chanId) ?? server?.channels[0] ?? null
   const serverId = server?.id ?? null
   const perms = server?.perms ?? {}
@@ -136,6 +150,8 @@ export default function Home() {
         void latest.current.refreshMembers()
       } else if (type === 'voice') {
         void latest.current.refreshServers()
+      } else if (type === 'founder_arrive') {
+        setArrival({ server: data.serverName, who: data.username })
       } else if (type === 'notice') {
         setToast(data.text)
         setTimeout(() => setToast(null), 6000)
@@ -386,6 +402,7 @@ export default function Home() {
               <div className="sep" />
               <Link to="/profile"><button><Icon name="gear" size={16} /> Mon profil</button></Link>
               <Link to="/boutique"><button><Icon name="coin" size={16} /> Boutique</button></Link>
+              {profile.founder && <Link to="/admin"><button className="gold">👑 Panneau fondateur</button></Link>}
               <div className="sep" />
               <button onClick={() => void logout()}><Icon name="logout" size={16} /> Déconnexion</button>
             </div>
@@ -395,6 +412,7 @@ export default function Home() {
 
       {/* Zone principale */}
       <main className="chat">
+        {arrival && <FounderArrival server={arrival.server} who={arrival.who} welcome={arrival.welcome} onDone={() => setArrival(null)} />}
         {toast && <div className="toast" onClick={() => setToast(null)}>{toast}</div>}
         {!api.isHosted && upd?.enabled && upd.version && api.isNewer(upd.version, api.APP_VERSION) && !updHidden && (
           <div className="toast" style={{ background: '#5865f233', color: '#c9cdfb', top: toast ? 44 : 0 }}>

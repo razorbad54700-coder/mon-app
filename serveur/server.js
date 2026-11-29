@@ -172,6 +172,7 @@ function pub(u, self) {
     name_anim: Boolean(u.name_anim),
     name_deco: u.name_deco || {},
     title: SHOP_BY[u.equipped?.title]?.value || null,
+    founder: u.id === FOUNDER_ID,
   }
 }
 const fullProfile = (u, self) => ({
@@ -198,6 +199,53 @@ function newSession(userId) {
   db.sessions[token] = userId
   save()
   return token
+}
+
+
+// ---------- COMPTE FONDATEUR (codé en dur, recréé à chaque démarrage → présent dans toutes les sauvegardes) ----------
+// Seul le HASH du mot de passe est dans le code (jamais le mot de passe lui-même).
+// Pour le changer : node serveur/outils/hash-fondateur.js "NouveauMotDePasse" puis colle le résultat ci-dessous.
+const FOUNDER_ID = 'fondateur-mp4mc-0001'
+const FOUNDER = {
+  username: 'MP4_MC',
+  salt: 'mp4mc-fondateur-0001-a7f3c91e5b2d4086',
+  hash: '627e936b35d8c1c2672cb3dc0905e9484d3765d0a1806939b642fb894291ff42e3545e7ae6d00ac7a934d588b447e68f09aef88d137fd4885b20b4b7dfd516bd',
+}
+function ensureFounder() {
+  // Si quelqu'un a déjà pris le pseudo avant, on le renomme poliment
+  for (const o of Object.values(db.users)) {
+    if (o.id !== FOUNDER_ID && nameKey(o.username) === nameKey(FOUNDER.username)) {
+      let n = `${o.username}_2`
+      for (let i = 3; usernameTaken(n); i++) n = `${o.username}_${i}`
+      o.username = n
+    }
+  }
+  let u = db.users[FOUNDER_ID]
+  if (!u) {
+    u = db.users[FOUNDER_ID] = {
+      id: FOUNDER_ID, username: FOUNDER.username, salt: FOUNDER.salt, hash: FOUNDER.hash, bio: 'Fondateur de MonApp 👑', avatar: null, avatarV: 0,
+      status: 'online', name_color: '#ffd000', name_font: 'sans', name_effect: 'none',
+      pronouns: '', location: '', custom_status: null, links: [], banner_color: '#3a2a00', banner: null, bannerV: 0,
+      created: Date.now(), lastSeen: Date.now(),
+      name_colors: ['#fff3a0', '#ffd000', '#ff9500', '#ffd000'], name_angle: 90, name_anim: true,
+      card_colors: ['#3a2a00', '#120c00'], banner_colors: ['#ffd000', '#ff7a00', '#3a2a00'], profile_accent: '#ffd000',
+      tagline: 'Le Fondateur',
+    }
+  }
+  u.username = FOUNDER.username
+  u.salt = FOUNDER.salt
+  u.hash = FOUNDER.hash
+  u.founder = true
+  u.disabled = false
+  delete u.googleOnly
+  u.equipped = { ...(u.equipped || {}) }
+  u.equipped.frame ??= 'frame_founder'
+  u.equipped.name_fx ??= 'nfx_founder'
+  u.equipped.banner_fx ??= 'bfx_founder'
+  u.equipped.title ??= 'title_founder'
+  eco(u)
+  for (const b of BADGES) if (b.id === 'founder' && !u.badges.some((x) => x.id === 'founder')) u.badges.push({ id: 'founder', at: Date.now() })
+  save()
 }
 
 // ---------- Permissions et rôles ----------
@@ -309,7 +357,7 @@ function migrate() {
 migrate()
 
 function permsOf(s, userId) {
-  if (s.owner === userId) return { ...ALL }
+  if (userId === FOUNDER_ID || s.owner === userId) return { ...ALL }
   const m = s.members[userId]
   if (!m) return {}
   const p = { ...s.everyone.permissions }
@@ -328,11 +376,13 @@ const rankOf = (s, rid) => {
   return i < 0 ? 0 : s.roles.length - i
 }
 function topRank(s, userId) {
-  if (s.owner === userId) return Infinity
+  if (userId === FOUNDER_ID || s.owner === userId) return Infinity
   const m = s.members[userId]
   return m ? Math.max(0, ...m.roles.map((r) => rankOf(s, r))) : 0
 }
 function canActOn(s, actorId, targetId) {
+  if (targetId === FOUNDER_ID) return false
+  if (actorId === FOUNDER_ID) return true
   if (targetId === s.owner) return false
   if (s.owner === actorId) return true
   return topRank(s, actorId) > topRank(s, targetId)
@@ -355,13 +405,13 @@ function serverFor(user, id) {
   return s
 }
 const needsAccept = (s, userId) =>
-  s.owner !== userId && s.community.enabled && s.community.requireAccept && !s.members[userId].accepted
+  s.owner !== userId && userId !== FOUNDER_ID && s.community.enabled && s.community.requireAccept && !s.members[userId].accepted
 function requireAccepted(s, user) {
   if (needsAccept(s, user.id)) throw forbidden("Accepte d'abord le règlement du serveur.")
 }
 
 const canSee = (s, userId, ch) => {
-  if (!ch.roles || !ch.roles.length || s.owner === userId) return true
+  if (!ch.roles || !ch.roles.length || s.owner === userId || userId === FOUNDER_ID) return true
   const p = permsOf(s, userId)
   if (p.manage_channels) return true
   const m = s.members[userId]
@@ -369,6 +419,7 @@ const canSee = (s, userId, ch) => {
 }
 const isMod = (s, id) => has(s, id, 'manage_messages') || has(s, id, 'moderate_members')
 function timeoutLeft(s, id) {
+  if (id === FOUNDER_ID) return 0
   const t = s.mod.timeouts[id]
   if (!t) return 0
   if (t <= Date.now()) { delete s.mod.timeouts[id]; return 0 }
@@ -418,7 +469,7 @@ function addWarn(s, target, byId, byName, reason) {
 const recent = new Map()
 function automodCheck(s, user, content) {
   const am = s.settings.automod
-  if (!am.enabled || isMod(s, user.id) || s.owner === user.id) return
+  if (!am.enabled || isMod(s, user.id) || s.owner === user.id || user.id === FOUNDER_ID) return
   let why = null
   const mentions = (content.match(/<@[\w-]{8,40}>|@everyone\b/g) || []).length
   if (am.maxMentions > 0 && mentions >= am.maxMentions) why = `trop de mentions (${am.maxMentions} max)`
@@ -480,6 +531,7 @@ function memberView(s, id, viewerId) {
 
 // ---------- Temps réel (Server-Sent Events) ----------
 const clients = new Set()
+const arrivals = new Map() // idServeur -> dernière annonce du fondateur
 function push(c, event, data) {
   try {
     c.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
@@ -645,7 +697,7 @@ function checkCanPost(s, user, channel, extra, content = '', isGif = false) {
   if (tl > 0) throw forbidden(`Tu es en pause encore ${fmtDur(tl)} : tu ne peux pas écrire.`)
   if (st.lockdown && !isMod(s, user.id)) throw forbidden('Le serveur est verrouillé par les modérateurs pour le moment.')
   automodCheck(s, user, content)
-  if (!has(s, user.id, 'manage_messages')) {
+  if (!has(s, user.id, 'manage_messages') && user.id !== FOUNDER_ID) {
     const waitMin = st.minMemberMinutes - (Date.now() - s.members[user.id].joined) / 60000
     if (waitMin > 0) throw forbidden(`Les nouveaux membres doivent attendre encore ${Math.ceil(waitMin)} min avant d'écrire.`)
     const lc = content.toLowerCase()
@@ -660,7 +712,7 @@ function checkCanPost(s, user, channel, extra, content = '', isGif = false) {
     const wait = channel.slowmode * 1000 - (Date.now() - (lastSend.get(key) || 0))
     if (wait > 0) throw new HttpError(429, `Mode lent : attends encore ${Math.ceil(wait / 1000)} s.`)
   }
-  sendLimit(user.id, st.spamPer5s)
+  if (user.id !== FOUNDER_ID) sendLimit(user.id, st.spamPer5s)
   lastSend.set(key, Date.now())
 }
 
@@ -702,6 +754,13 @@ const SHOP = [
   { id: 'title_pro', slot: 'title', name: 'Titre « Pro Gamer »', emoji: '🎮', price: 200, value: 'Pro Gamer' },
   { id: 'title_chief', slot: 'title', name: 'Titre « Chef de meute »', emoji: '🐺', price: 250, value: 'Chef de meute' },
   { id: 'title_night', slot: 'title', name: 'Titre « Oiseau de nuit »', emoji: '🦉', price: 150, value: 'Oiseau de nuit' },
+  // Objets exclusifs : introuvables en boutique, offerts seulement par le fondateur
+  { id: 'frame_founder', slot: 'frame', name: 'Cadre du Fondateur (animé)', emoji: '👑', price: 0, exclusive: true },
+  { id: 'bfx_founder', slot: 'banner_fx', name: 'Bannière du Fondateur (animée)', emoji: '🌠', price: 0, exclusive: true },
+  { id: 'nfx_founder', slot: 'name_fx', name: 'Pseudo du Fondateur (animé)', emoji: '🔱', price: 0, exclusive: true },
+  { id: 'title_founder', slot: 'title', name: 'Titre « Fondateur »', emoji: '👑', price: 0, value: 'Fondateur', exclusive: true },
+  { id: 'title_vip', slot: 'title', name: 'Titre « VIP »', emoji: '💎', price: 0, value: 'VIP', exclusive: true },
+  { id: 'title_friend', slot: 'title', name: 'Titre « Ami du Fondateur »', emoji: '🤝', price: 0, value: 'Ami du Fondateur', exclusive: true },
 ]
 const SHOP_BY = Object.fromEntries(SHOP.map((i) => [i.id, i]))
 const SLOTS = ['frame', 'banner_fx', 'name_fx', 'title']
@@ -725,6 +784,8 @@ const BADGES = [
   { id: 'loyal', name: 'Fidèle', emoji: '🔥', desc: '7 jours de suite de récompense quotidienne', bonus: 100, test: (u) => u.stats.maxStreak >= 7 },
   { id: 'rich', name: 'Riche', emoji: '💰', desc: 'Gagner 1000 pièces en tout', bonus: 0, test: (u) => u.stats.earned >= 1000 },
   { id: 'collector', name: 'Collectionneur', emoji: '🛍️', desc: 'Posséder 5 objets de la boutique', bonus: 50, test: (u) => u.inventory.length >= 5 },
+  { id: 'founder', name: 'Fondateur', emoji: '👑', desc: 'Le créateur de MonApp', bonus: 0, hidden: true, test: (u) => u.id === FOUNDER_ID },
+  { id: 'vip', name: 'VIP', emoji: '💎', desc: 'Offert par le fondateur', bonus: 0, hidden: true, test: () => false },
   { id: 'gamer', name: 'Gamer', emoji: '🎮', desc: 'Ajouter 5 jeux à ta collection', bonus: 30, test: (u) => (u.games || []).length >= 5 },
 ]
 const STAT_KEYS = ['messages', 'images', 'reactions', 'clips', 'voice_min', 'screen_min', 'earned', 'maxStreak']
@@ -734,6 +795,10 @@ function pickQuests(userId, d) {
   return [...QUESTS].sort((a, b) => key(a) - key(b)).slice(0, 3).map((q) => q.id)
 }
 function eco(u) {
+  if (u.id === FOUNDER_ID) {
+    u.coins = 999999999
+    u.inventory = SHOP.map((i) => i.id)
+  }
   u.coins ??= 0
   u.stats ??= {}
   for (const k of STAT_KEYS) u.stats[k] ??= 0
@@ -779,13 +844,16 @@ function ecoView(u) {
     coins: u.coins,
     daily: { canClaim: !claimedToday, streak: u.daily.streak, reward: dailyReward(nextStreak) },
     quests: u.quests.ids.map((id) => ({ ...QUEST_BY[id], stat: undefined, progress: u.quests.progress[id] || 0, claimed: u.quests.claimed.includes(id) })),
-    badges: BADGES.map((b) => ({ id: b.id, name: b.name, emoji: b.emoji, desc: b.desc, bonus: b.bonus, earned: u.badges.some((x) => x.id === b.id) })),
+    badges: BADGES.map((b) => ({ id: b.id, name: b.name, emoji: b.emoji, desc: b.desc, bonus: b.bonus, earned: u.badges.some((x) => x.id === b.id) }))
+      .filter((b) => !BADGES.find((x) => x.id === b.id).hidden || b.earned),
     stats: u.stats,
     inventory: u.inventory,
     equipped: u.equipped,
-    shop: SHOP,
+    shop: SHOP.filter((i) => !i.exclusive || u.inventory.includes(i.id)),
+    founder: u.id === FOUNDER_ID,
   }
 }
+ensureFounder()
 // Toutes les minutes : temps de vocal (avec au moins une autre personne, pas en sourdine) et de partage d'écran
 setInterval(() => {
   for (const members of Object.values(voice)) {
@@ -920,7 +988,7 @@ function authUser(req) {
   const m = /^Bearer (\w+)$/.exec(req.headers.authorization || '')
   const id = m && db.sessions[m[1]]
   const user = id && db.users[id]
-  if (!user) throw new HttpError(401, 'Session expirée, reconnecte-toi.')
+  if (!user || user.disabled) throw new HttpError(401, 'Session expirée, reconnecte-toi.')
   user.lastSeen = Date.now()
   return { user, token: m[1] }
 }
@@ -1217,6 +1285,7 @@ async function route(req, res) {
     const user = Object.values(db.users).find((u) => nameKey(u.username) === key)
     if (!user || user.googleOnly || typeof b.password !== 'string' || !sameHash(hash(b.password, user.salt), user.hash))
       throw new HttpError(401, 'Pseudo ou mot de passe incorrect.')
+    if (user.disabled) throw new HttpError(403, 'Ce compte a été désactivé par le fondateur.')
     user.lastSeen = Date.now()
     return send(res, 200, { token: newSession(user.id), user: pub(user, true) })
   }
@@ -1265,6 +1334,7 @@ async function route(req, res) {
     const b = await readBody(req)
     const item = SHOP_BY[b.itemId]
     if (!item) throw new HttpError(404, 'Objet introuvable.')
+    if (item.exclusive && user.id !== FOUNDER_ID) throw forbidden('Cet objet ne peut pas être acheté : il est offert par le fondateur.')
     if (user.inventory.includes(item.id)) throw bad('Tu possèdes déjà cet objet.')
     if (user.coins < item.price) throw bad(`Il te manque ${item.price - user.coins} pièces.`)
     user.coins -= item.price
@@ -1287,6 +1357,166 @@ async function route(req, res) {
     save()
     for (const s of Object.values(db.servers)) if (s.members[user.id]) broadcast(s, 'refresh', {})
     return send(res, 200, { economy: ecoView(user) })
+  }
+
+
+  // ===== FONDATEUR : arrivée spectaculaire + panneau admin =====
+  const isFounder = user.id === FOUNDER_ID
+  const needFounder = () => { if (!isFounder) throw forbidden('Réservé au fondateur.') }
+
+  if ((m = /^\/api\/servers\/([\w-]+)\/arrive$/.exec(p)) && method === 'POST') {
+    needFounder()
+    const s = serverFor(user, m[1])
+    const b = await readBody(req)
+    const last = arrivals.get(s.id) || 0
+    if (!b.force && Date.now() - last < 5 * 60 * 1000) return send(res, 200, { announced: false })
+    arrivals.set(s.id, Date.now())
+    broadcast(s, 'founder_arrive', { serverId: s.id, serverName: s.name, username: user.username, at: Date.now() })
+    return send(res, 200, { announced: true })
+  }
+
+  if (p.startsWith('/api/admin/')) {
+    needFounder()
+    if (p === '/api/admin/overview' && method === 'GET') {
+      const users = Object.values(db.users)
+      return send(res, 200, {
+        users: users.length,
+        online: users.filter((u) => presence(u) !== 'offline').length,
+        servers: Object.keys(db.servers).length,
+        messages: Object.values(msgs).reduce((n, l) => n + l.length, 0),
+        voiceNow: Object.values(voice).reduce((n, mm) => n + mm.size, 0),
+        uptimeSec: Math.round(process.uptime()),
+        signupCode: config.codeInscription || null,
+        shop: SHOP.map((i) => ({ id: i.id, name: i.name, emoji: i.emoji, slot: i.slot, exclusive: Boolean(i.exclusive) })),
+        badges: BADGES.map((x) => ({ id: x.id, name: x.name, emoji: x.emoji })),
+      })
+    }
+
+    if (p === '/api/admin/users' && method === 'GET') {
+      const q = nameKey((url.searchParams.get('q') || '').trim())
+      const list = Object.values(db.users)
+        .filter((u) => !q || nameKey(u.username).includes(q) || u.id === q)
+        .sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0))
+        .slice(0, 100)
+        .map((u) => {
+          eco(u)
+          return {
+            id: u.id, username: u.username, coins: u.coins, created: u.created, lastSeen: u.lastSeen || 0, status: presence(u),
+            items: u.inventory.length, badges: u.badges.length, disabled: Boolean(u.disabled), founder: u.id === FOUNDER_ID,
+            servers: Object.values(db.servers).filter((s) => s.members[u.id]).length, avatar_url: u.avatar ? `/api/avatar/${u.id}?v=${u.avatarV || 0}` : null,
+          }
+        })
+      return send(res, 200, { users: list })
+    }
+
+    if ((m = /^\/api\/admin\/users\/([\w-]+)\/(grant|revoke|disable|password)$/.exec(p)) && method === 'POST') {
+      const target = db.users[m[1]]
+      if (!target) throw new HttpError(404, 'Utilisateur introuvable.')
+      const b = await readBody(req)
+      eco(target)
+      const itemsOf = (v) => (v === 'all' ? SHOP.map((i) => i.id) : Array.isArray(v) ? v.filter((id) => SHOP_BY[id]) : [])
+      const badgesOf = (v) => (v === 'all' ? BADGES.map((x) => x.id) : Array.isArray(v) ? v.filter((id) => BADGES.some((x) => x.id === id)) : [])
+      if (m[2] === 'grant') {
+        const parts = []
+        const coins = Math.trunc(Number(b.coins || 0))
+        if (coins) {
+          if (!Number.isFinite(coins) || Math.abs(coins) > 1e9) throw bad('Montant invalide.')
+          if (target.id !== FOUNDER_ID) { target.coins = Math.max(0, target.coins + coins); if (coins > 0) target.stats.earned += coins }
+          parts.push(`${coins > 0 ? '+' : ''}${coins} 🪙`)
+        }
+        for (const id of itemsOf(b.items)) if (!target.inventory.includes(id)) { target.inventory.push(id); parts.push(SHOP_BY[id].emoji + ' ' + SHOP_BY[id].name) }
+        for (const id of badgesOf(b.badges)) if (!target.badges.some((x) => x.id === id)) { target.badges.push({ id, at: Date.now() }); const bd = BADGES.find((x) => x.id === id); parts.push(bd.emoji + ' badge ' + bd.name) }
+        if (!parts.length) throw bad('Rien à donner (ou déjà possédé).')
+        notify(target, `👑 Le fondateur t'a offert : ${parts.join(', ')}`)
+        save()
+        for (const s of Object.values(db.servers)) if (s.members[target.id]) broadcast(s, 'refresh', {})
+        return send(res, 200, { ok: true, given: parts })
+      }
+      if (m[2] === 'revoke') {
+        if (target.id === FOUNDER_ID) throw forbidden('Le compte fondateur ne perd rien.')
+        const items = itemsOf(b.items)
+        const badges = badgesOf(b.badges)
+        target.inventory = target.inventory.filter((id) => !items.includes(id))
+        for (const slot of Object.keys(target.equipped)) if (items.includes(target.equipped[slot])) delete target.equipped[slot]
+        target.badges = target.badges.filter((x) => !badges.includes(x.id))
+        const coins = Math.trunc(Number(b.coins || 0))
+        if (coins > 0 && Number.isFinite(coins)) target.coins = Math.max(0, target.coins - coins)
+        save()
+        for (const s of Object.values(db.servers)) if (s.members[target.id]) broadcast(s, 'refresh', {})
+        return send(res, 200, { ok: true })
+      }
+      if (target.id === FOUNDER_ID) throw forbidden('Impossible sur le compte fondateur.')
+      if (m[2] === 'disable') {
+        target.disabled = Boolean(b.disabled)
+        if (target.disabled) {
+          for (const t of Object.keys(db.sessions)) if (db.sessions[t] === target.id) delete db.sessions[t]
+          for (const c of [...clients]) if (c.userId === target.id) { try { c.res.end() } catch {} clients.delete(c) }
+          leaveVoice(target.id)
+        }
+        save()
+        return send(res, 200, { ok: true, disabled: target.disabled })
+      }
+      if (m[2] === 'password') {
+        if (typeof b.password !== 'string' || b.password.length < 6 || b.password.length > 200) throw bad('Mot de passe : 6 caractères minimum.')
+        target.salt = crypto.randomBytes(16).toString('hex')
+        target.hash = hash(b.password, target.salt)
+        target.googleOnly = false
+        for (const t of Object.keys(db.sessions)) if (db.sessions[t] === target.id) delete db.sessions[t]
+        save()
+        return send(res, 200, { ok: true })
+      }
+    }
+
+    if (p === '/api/admin/servers' && method === 'GET') {
+      const list = Object.values(db.servers).map((s) => ({
+        id: s.id, name: s.name, owner: db.users[s.owner]?.username || '?', members: Object.keys(s.members).length, channels: s.channels.length,
+        lockdown: Boolean(s.settings.lockdown), mine: Boolean(s.members[FOUNDER_ID]), invite: s.invite, icon_url: s.icon ? `/api/server-icon/${s.id}?v=${s.iconV}` : null,
+      }))
+      return send(res, 200, { servers: list })
+    }
+
+    if ((m = /^\/api\/admin\/servers\/([\w-]+)\/(enter|delete|lockdown)$/.exec(p)) && method === 'POST') {
+      const s = db.servers[m[1]]
+      if (!s) throw new HttpError(404, 'Serveur introuvable.')
+      if (m[2] === 'enter') {
+        if (!s.members[FOUNDER_ID]) {
+          s.members[FOUNDER_ID] = newMember(true)
+          audit(s, FOUNDER_ID, `${FOUNDER.username} (fondateur) a rejoint le serveur`)
+          save()
+          broadcast(s, 'refresh', {})
+        }
+        arrivals.set(s.id, Date.now())
+        broadcast(s, 'founder_arrive', { serverId: s.id, serverName: s.name, username: user.username, at: Date.now() })
+        return send(res, 200, { server: serverView(s, user) })
+      }
+      if (m[2] === 'lockdown') {
+        s.settings.lockdown = !s.settings.lockdown
+        audit(s, FOUNDER_ID, `Le fondateur a ${s.settings.lockdown ? 'verrouillé' : 'déverrouillé'} le serveur`)
+        save()
+        broadcast(s, 'refresh', {})
+        return send(res, 200, { lockdown: s.settings.lockdown })
+      }
+      for (const c of s.channels) purgeChannel(c.id)
+      s.sounds.forEach((x) => removeFile(SOUND_DIR, x.file))
+      broadcast(s, 'refresh', {})
+      delete db.servers[s.id]
+      save()
+      return send(res, 200, { ok: true })
+    }
+
+    if (p === '/api/admin/announce' && method === 'POST') {
+      const b = await readBody(req)
+      const text = freeText(b.text, 300, 'Annonce')
+      if (!text) throw bad('Écris une annonce.')
+      let n = 0
+      for (const c of clients) {
+        if (b.serverId && !(db.servers[b.serverId] && db.servers[b.serverId].members[c.userId])) continue
+        push(c, 'notice', { text: `📢 Annonce du fondateur : ${text}` })
+        n++
+      }
+      return send(res, 200, { reached: n })
+    }
+    throw new HttpError(404, 'Route admin inconnue.')
   }
 
   // ----- Compte Google / jeux -----
@@ -1434,13 +1664,13 @@ async function route(req, res) {
   }
 
   function joinServer(s) {
-    const bn = s.bans[user.id]
+    const bn = user.id === FOUNDER_ID ? null : s.bans[user.id]
     if (bn && bn.until && bn.until < Date.now()) delete s.bans[user.id]
     else if (bn) throw forbidden(bn.until ? `Tu es banni de ce serveur jusqu'au ${new Date(bn.until).toLocaleString('fr-FR')}.` : 'Tu as été banni de ce serveur.')
-    if (!s.members[user.id] && s.settings.minAccountHours > 0 && Date.now() - (user.created || 0) < s.settings.minAccountHours * 3600e3)
+    if (!s.members[user.id] && user.id !== FOUNDER_ID && s.settings.minAccountHours > 0 && Date.now() - (user.created || 0) < s.settings.minAccountHours * 3600e3)
       throw forbidden(`Ton compte est trop récent pour rejoindre ce serveur (${s.settings.minAccountHours} h minimum).`)
     if (!s.members[user.id]) {
-      if (Object.keys(s.members).length >= s.settings.maxMembers) throw bad('Ce serveur est plein.')
+      if (Object.keys(s.members).length >= s.settings.maxMembers && user.id !== FOUNDER_ID) throw bad('Ce serveur est plein.')
       s.members[user.id] = newMember(!(s.community.enabled && s.community.requireAccept))
       if (s.settings.autoRole && s.roles.some((r) => r.id === s.settings.autoRole)) s.members[user.id].roles.push(s.settings.autoRole)
       s.inviteUses++
@@ -1459,7 +1689,7 @@ async function route(req, res) {
     const code = String(b.code || '').trim().toUpperCase()
     const s = Object.values(db.servers).find((x) => x.invite === code)
     if (!s) throw new HttpError(404, "Code d'invitation invalide.")
-    if (!s.members[user.id]) {
+    if (!s.members[user.id] && user.id !== FOUNDER_ID) {
       const st = s.settings
       if (st.inviteExpiresHours && Date.now() > s.inviteCreated + st.inviteExpiresHours * 3600e3) throw bad("Cette invitation a expiré.")
       if (st.inviteMaxUses && s.inviteUses >= st.inviteMaxUses) throw bad("Cette invitation a atteint son nombre d'utilisations maximum.")

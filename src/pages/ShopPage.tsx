@@ -39,7 +39,7 @@ export default function ShopPage() {
     <div className="center" style={{ alignItems: 'start' }}>
       <div className="card wide">
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h1 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}><Icon name="coin" size={28} /> {eco?.coins ?? '…'}</h1>
+          <h1 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}><Icon name="coin" size={28} /> {eco ? (eco.founder ? '∞' : eco.coins) : '…'}</h1>
           <Link to="/"><button className="ghost small">Retour</button></Link>
         </div>
 

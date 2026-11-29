@@ -4,6 +4,7 @@ export type Status = 'online' | 'idle' | 'dnd' | 'invisible' | 'offline'
 export type CustomStatus = { emoji: string; text: string }
 export type User = {
   id: string
+  founder?: boolean
   username: string
   bio: string
   pronouns: string
@@ -343,7 +344,7 @@ export function imageToAvatar(file: File, size = 128, jpeg = false): Promise<str
 }
 
 // ---------- Messages ----------
-export type Author = Pick<User, 'id' | 'username' | 'avatar_url' | 'name_color' | 'name_font' | 'name_effect' | 'frame' | 'name_fx' | 'title'> & { nick: string | null; role_color: string | null }
+export type Author = Pick<User, 'id' | 'username' | 'avatar_url' | 'name_color' | 'name_font' | 'name_effect' | 'frame' | 'name_fx' | 'title' | 'founder'> & { nick: string | null; role_color: string | null }
 export type Message = {
   id: string
   channelId: string
@@ -424,7 +425,7 @@ export const setVoiceState = (state: Partial<Omit<VoiceParticipant, 'userId'>>) 
 export const sendSignal = (to: string, data: unknown) => call('POST', '/voice/signal', { to, data })
 
 // ---------- Économie ----------
-export type ShopItem = { id: string; slot: 'frame' | 'banner_fx' | 'name_fx' | 'title'; name: string; emoji: string; price: number; value?: string }
+export type ShopItem = { id: string; slot: 'frame' | 'banner_fx' | 'name_fx' | 'title'; name: string; emoji: string; price: number; value?: string; exclusive?: boolean }
 export type Quest = { id: string; label: string; goal: number; reward: number; progress: number; claimed: boolean }
 export type BadgeInfo = { id: string; name: string; emoji: string; desc: string; bonus: number; earned: boolean }
 export type Economy = {
@@ -436,6 +437,7 @@ export type Economy = {
   inventory: string[]
   equipped: Partial<Record<ShopItem['slot'], string>>
   shop: ShopItem[]
+  founder?: boolean
 }
 export const getEconomy = () => call<Economy>('GET', '/economy')
 export const claimDaily = () => call<{ reward: number; economy: Economy }>('POST', '/economy/daily')
@@ -547,3 +549,27 @@ export function isNewer(a: string, b: string): boolean {
   for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0)
   return false
 }
+
+// ---------- Fondateur ----------
+export const founderArrive = (serverId: string, force = false) => call<{ announced: boolean }>('POST', `/servers/${serverId}/arrive`, { force })
+export type AdminOverview = {
+  users: number; online: number; servers: number; messages: number; voiceNow: number; uptimeSec: number; signupCode: string | null
+  shop: { id: string; name: string; emoji: string; slot: string; exclusive: boolean }[]
+  badges: { id: string; name: string; emoji: string }[]
+}
+export type AdminUser = {
+  id: string; username: string; coins: number; created: number; lastSeen: number; status: string; items: number; badges: number
+  disabled: boolean; founder: boolean; servers: number; avatar_url: string | null
+}
+export type AdminServer = { id: string; name: string; owner: string; members: number; channels: number; lockdown: boolean; mine: boolean; invite: string; icon_url: string | null }
+export const adminOverview = () => call<AdminOverview>('GET', '/admin/overview')
+export const adminUsers = async (q: string) => (await call<{ users: AdminUser[] }>('GET', `/admin/users?q=${encodeURIComponent(q)}`)).users
+export const adminGrant = (id: string, body: { coins?: number; items?: string[] | 'all'; badges?: string[] | 'all' }) => call<{ given: string[] }>('POST', `/admin/users/${id}/grant`, body)
+export const adminRevoke = (id: string, body: { coins?: number; items?: string[] | 'all'; badges?: string[] | 'all' }) => call<{ ok: boolean }>('POST', `/admin/users/${id}/revoke`, body)
+export const adminDisable = (id: string, disabled: boolean) => call<{ ok: boolean }>('POST', `/admin/users/${id}/disable`, { disabled })
+export const adminPassword = (id: string, password: string) => call<{ ok: boolean }>('POST', `/admin/users/${id}/password`, { password })
+export const adminServers = async () => (await call<{ servers: AdminServer[] }>('GET', '/admin/servers')).servers
+export const adminEnterServer = (id: string) => call<{ server: ServerInfo }>('POST', `/admin/servers/${id}/enter`)
+export const adminLockServer = (id: string) => call<{ lockdown: boolean }>('POST', `/admin/servers/${id}/lockdown`)
+export const adminDeleteServer = (id: string) => call<{ ok: boolean }>('POST', `/admin/servers/${id}/delete`)
+export const adminAnnounce = (text: string, serverId?: string) => call<{ reached: number }>('POST', '/admin/announce', { text, serverId })

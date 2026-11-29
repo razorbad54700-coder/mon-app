@@ -55,3 +55,15 @@ Onglet **Actions** de GitHub → **Build Windows (.exe)** / **Build Android (.ap
 - Le serveur peut héberger l'appli web (dossier `serveur/web`, zip `MonApp-Web` produit par le build Windows) : les amis l'ouvrent dans un navigateur.
 - Les builds publient une Release GitHub ; avec `"githubRepo"` dans `config.json`, les applis affichent « Nouvelle version disponible ».
 - Les limites par IP utilisent la vraie adresse du visiteur derrière le tunnel ; l'adresse saisie sans `http(s)://` devient https pour un nom de domaine.
+
+## 👑 Compte Fondateur (MP4_MC)
+
+Un compte spécial est **codé en dur** dans `serveur/server.js` (constante `FOUNDER`) et **recréé à chaque démarrage** : il est donc toujours là, même si `data.json` est supprimé ou restauré d'une vieille sauvegarde.
+
+- Connexion : pseudo `MP4_MC` + ton mot de passe (seul le *hash* est dans le code, jamais le mot de passe).
+- **Toutes les permissions sur tous les serveurs** (réglages, rôles, salons, bannir, etc.), ignore automod, mode lent, pauses, verrouillage, limite de membres, bannissements.
+- **Intouchable** : personne ne peut le bannir, l'exclure ou le mettre en pause.
+- **Boutique gratuite**, pièces infinies, tous les objets + objets exclusifs (cadre/pseudo/bannière dorés animés, titres Fondateur / VIP / Ami du Fondateur).
+- **Panneau fondateur** (menu de ton profil en bas à gauche → « 👑 Panneau fondateur ») : stats, donner pièces/objets/badges à n'importe qui, retirer, changer un mot de passe, désactiver un compte, entrer/verrouiller/supprimer n'importe quel serveur, annonce à tous.
+- **Annonce « LE FONDATEUR ARRIVE »** : animation plein écran vue par tous les membres quand tu ouvres un serveur (1 fois / 5 min max par serveur), et accueil royal quand tu te connectes.
+- Changer le mot de passe du fondateur : `node serveur/outils/hash-fondateur.js "NouveauMotDePasse"`, puis colle `salt` et `hash` dans `FOUNDER` (server.js) et redémarre le serveur.

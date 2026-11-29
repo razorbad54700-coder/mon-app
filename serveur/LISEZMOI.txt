@@ -92,3 +92,8 @@ Pour que tes amis se connectent de chez eux :
     (Il faudrait un nom de domaine à toi et un tunnel Cloudflare « nommé ».)
   - Autre solution possible : playit.gg (outil à installer, adresse plus stable mais sans https d'après leur
     documentation : à vérifier chez eux). Dans ce cas tape l'adresse avec son port dans l'appli (ex. xxx.ply.gg:1234).
+
+COMPTE FONDATEUR
+----------------
+Le compte MP4_MC est intégré au serveur et recréé à chaque démarrage (toutes permissions, boutique gratuite, panneau admin).
+Pour changer son mot de passe : node outils/hash-fondateur.js "NouveauMotDePasse"  puis colle salt/hash dans server.js (constante FOUNDER).

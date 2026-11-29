@@ -1,7 +1,7 @@
 {
   "name": "mon-app",
   "private": true,
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Application de messagerie et vocal (Phase 1)",
   "author": "Moi",
   "main": "electron/main.cjs",

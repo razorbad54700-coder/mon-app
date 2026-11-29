@@ -4,6 +4,7 @@ import Login from './pages/Login'
 import Signup from './pages/Signup'
 import Home from './pages/Home'
 import ProfilePage from './pages/ProfilePage'
+import AdminPage from './pages/AdminPage'
 import ShopPage from './pages/ShopPage'
 
 export default function App() {
@@ -39,6 +40,7 @@ export default function App() {
       <Route path="/" element={<Home />} />
       <Route path="/profile" element={<ProfilePage />} />
       <Route path="/boutique" element={<ShopPage />} />
+      <Route path="/admin" element={<AdminPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )
