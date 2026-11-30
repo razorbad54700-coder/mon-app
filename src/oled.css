@@ -1,0 +1,126 @@
+/* =====================================================================
+   MonApp — thème OLED + verre dépoli (« glassmorphism »)
+   Chargé EN DERNIER (après index.css et ui.css).
+   Palette : fond principal #0b0f19 · panneaux #070910 · noirs profonds pour la barre des serveurs.
+   Verre    : backdrop-filter: blur(16px) + bordure 1px rgba(255,255,255,.07)
+   ===================================================================== */
+
+:root {
+  --bg: #0b0f19;
+  --panel: #070910;
+  --panel2: #05070d;
+  --rail: #04060b;
+  --hover: #121828;
+  --line: #1b2232;
+  --muted: #8f98ad;
+  --surface-1: #070910;
+  --surface-2: #05070d;
+  --surface-3: #03050a;
+  --stroke: rgba(255, 255, 255, .07);
+  --stroke-2: rgba(255, 255, 255, .11);
+
+  --glass-blur: blur(16px);
+  --glass-line: 1px solid rgba(255, 255, 255, .07);
+  --glass-panel: rgba(7, 9, 16, .78);   /* panneaux latéraux (#070910) */
+  --glass-float: rgba(10, 14, 24, .72); /* fenêtres, menus, cartes (au-dessus de tout) */
+  --glass-shadow: 0 18px 50px rgba(0, 0, 0, .65), 0 2px 10px rgba(0, 0, 0, .5);
+}
+
+html, body { background: #0b0f19; color-scheme: dark; }
+
+/* ---------- Halo d'ambiance : donne quelque chose à flouter derrière le verre ---------- */
+body::before {
+  content: "";
+  position: fixed;
+  inset: -20%;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(38% 34% at 18% 22%, rgba(88, 101, 242, .20), transparent 70%),
+    radial-gradient(34% 32% at 82% 18%, rgba(0, 229, 255, .12), transparent 70%),
+    radial-gradient(40% 36% at 70% 88%, rgba(180, 90, 255, .14), transparent 70%),
+    radial-gradient(30% 30% at 12% 86%, rgba(255, 208, 0, .06), transparent 70%);
+  animation: ambientDrift 38s ease-in-out infinite alternate;
+  will-change: transform;
+}
+@keyframes ambientDrift {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(3%, -2%, 0) scale(1.06) rotate(2deg); }
+  100% { transform: translate3d(-3%, 3%, 0) scale(1.02) rotate(-2deg); }
+}
+#root { position: relative; z-index: 1; }
+
+/* ---------- Surfaces principales ---------- */
+.chat { background: transparent; }
+.center { background: transparent; }
+.app3 { background: transparent; }
+/* Le flou est dessiné par un pseudo-élément placé DERRIÈRE le contenu : un `backdrop-filter` posé directement sur un
+   conteneur en ferait le point de repère des éléments `position: fixed` qu'il contient (menus, fenêtres…) et les décalerait. */
+.rail, .chanpanel, .members { position: relative; isolation: isolate; }
+.rail::before, .chanpanel::before, .members::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: var(--glass-panel); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+}
+.rail { background: transparent; border-right: var(--glass-line); }
+.rail::before { background: rgba(4, 6, 11, .86); }
+.chanpanel, .members { background: transparent; }
+.chanpanel { border-right: var(--glass-line); }
+.members { border-left: var(--glass-line); }
+.panel-head, .chat-head { box-shadow: 0 1px 0 rgba(255, 255, 255, .06); }
+.callbar, .userbar { background: rgba(3, 5, 10, .82); border-top: var(--glass-line); }
+
+/* ---------- Fenêtres, cartes, menus : verre flottant ---------- */
+.card, .modal, .menu, .popover, .ctxmenu, .picker, .toast, .invite-toast {
+  background: var(--glass-float);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: var(--glass-line);
+  box-shadow: var(--glass-shadow);
+}
+.modal, .card { border-radius: 16px; }
+/* menus ouverts DANS un panneau de verre : plus opaques (un flou imbriqué ne marcherait pas, le texte transparaîtrait) */
+.menu, .popover { background: rgba(8, 11, 20, .97); }
+.overlay { background: rgba(2, 3, 8, .66); -webkit-backdrop-filter: blur(8px) saturate(1.15); backdrop-filter: blur(8px) saturate(1.15); }
+
+/* ---------- Champs et boutons ---------- */
+input, textarea, select { background: rgba(3, 5, 10, .7); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07); }
+input:focus, textarea:focus, select:focus { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px rgba(88, 101, 242, .28); }
+input[type=range] { box-shadow: none; }
+::-webkit-scrollbar-thumb { background: #1c2438; }
+::-webkit-scrollbar-thumb:hover { background: #2a3550; }
+
+/* ---------- Les listes, tuiles et bulles gardent une profondeur lisible ---------- */
+.shop-item, .quest, .box, .stat, .urow { background: rgba(255, 255, 255, .035); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
+.shop-hero { background: rgba(7, 9, 16, .8); }
+.tile, .vtile { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
+
+/* ---------- Lueur et dégradé fluide : pseudos spéciaux (surtout le Fondateur) ---------- */
+@keyframes fxFlow { from { background-position: 0 0; } to { background-position: 150% 0; } }
+@keyframes fxGlow {
+  0%, 100% { filter: drop-shadow(0 0 3px rgba(255, 176, 0, .55)) drop-shadow(0 0 10px rgba(255, 140, 0, .35)); }
+  50%      { filter: drop-shadow(0 0 6px rgba(255, 227, 120, .85)) drop-shadow(0 0 20px rgba(255, 160, 0, .55)); }
+}
+.fx.nfx_founder {
+  background: linear-gradient(100deg, #fff3a0, #ffd000, #ff9500, #ff5e00, #ffd000, #fff3a0) 0 0 / 300% 100%;
+  -webkit-background-clip: text; background-clip: text;
+  color: transparent !important; text-shadow: none !important;
+  font-weight: 800;
+  animation: fxFlow 4.5s linear infinite, fxGlow 2.6s ease-in-out infinite;
+}
+.fx.nfx_rainbow, .fx.nfx_shimmer { filter: drop-shadow(0 0 5px rgba(255, 255, 255, .25)); }
+.fx.nfx_pulse { text-shadow: 0 0 10px currentColor; }
+.avatar.frame_founder img, .avatar.frame_founder .ph { box-shadow: 0 0 0 3px #ffd000, 0 0 14px #ffb000, 0 0 30px #ff7a00; }
+.title-tag { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
+
+/* ---------- Accessibilité : pas d'animation si l'utilisateur la refuse ---------- */
+@media (prefers-reduced-motion: reduce) {
+  body::before, .fx.nfx_founder { animation: none !important; }
+}
+html[data-motion="reduced"] body::before, html[data-motion="reduced"] .fx.nfx_founder { animation: none !important; }
+
+/* ---------- Navigateurs sans backdrop-filter : fond plus opaque pour rester lisible ---------- */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .rail::before { background: #04060b; }
+  .chanpanel::before, .members::before { background: #070910; }
+  .card, .modal, .menu, .popover, .ctxmenu, .picker, .toast, .invite-toast { background: #0a0e18; }
+}

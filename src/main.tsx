@@ -7,6 +7,8 @@ import App from './App'
 import { AuthProvider } from './lib/auth'
 import './index.css'
 import './ui.css'
+import './anim.css'
+import './oled.css'
 
 // HashRouter : nécessaire pour que les pages marchent en .exe (file://) et dans l'APK
 applyPrefs()

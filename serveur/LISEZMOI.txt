@@ -104,3 +104,14 @@ COMPTE FONDATEUR
 ----------------
 Le compte MP4_MC est intégré au serveur et recréé à chaque démarrage (toutes permissions, boutique gratuite, panneau admin).
 Pour changer son mot de passe : node outils/hash-fondateur.js "NouveauMotDePasse"  puis colle salt/hash dans server.js (constante FOUNDER).
+
+=====================================================================
+PHASE 12 : BOUTIQUE GÉANTE, MODE DIEU, MESURE DE LATENCE
+=====================================================================
+- Nouveau fichier « boutique.js » (à côté de server.js) : il fabrique les ~590 objets de la boutique et leur feuille
+  de style. IL DOIT ÊTRE COPIÉ AVEC server.js (le serveur ne démarre pas sans lui).
+- Nouvelles adresses : /api/shop (catalogue), /api/cosmetics.css (styles) et /ws/ping (WebSocket de mesure de latence).
+  Si tu utilises le tunnel Cloudflare, rien à régler : les WebSocket passent.
+- Après la mise à jour, redémarre le serveur ET reconstruis les applis (PC et Android) : les anciennes applis
+  verront seulement les anciens objets.
+- Panneau fondateur : bouton « Tout donner » (pièces illimitées + tout le catalogue + tous les badges).

@@ -172,6 +172,7 @@ function pub(u, self) {
     name_anim: Boolean(u.name_anim),
     name_deco: u.name_deco || {},
     title: SHOP_BY[u.equipped?.title]?.value || null,
+    title_rarity: SHOP_BY[u.equipped?.title]?.value ? SHOP_BY[u.equipped.title].rarity : null,
     founder: u.id === FOUNDER_ID,
     activity: u.activity && (self || presence(u) !== 'offline') ? { name: u.activity.name, since: u.activity.since } : null,
   }
@@ -775,7 +776,8 @@ const soundTimes = new Map()
 // ---------- Économie : pièces, quêtes, badges, boutique ----------
 const today = () => new Date().toLocaleDateString('sv')
 const yesterday = () => new Date(Date.now() - 864e5).toLocaleDateString('sv')
-const SHOP = [
+const BOUTIQUE = require('./boutique.js')
+const LEGACY_SHOP = [
   { id: 'frame_gold', slot: 'frame', name: 'Cadre doré', emoji: '🟡', price: 150 },
   { id: 'frame_neon', slot: 'frame', name: 'Cadre néon', emoji: '💠', price: 200 },
   { id: 'frame_rainbow', slot: 'frame', name: 'Cadre arc-en-ciel (animé)', emoji: '🌈', price: 400 },
@@ -798,7 +800,24 @@ const SHOP = [
   { id: 'title_vip', slot: 'title', name: 'Titre « VIP »', emoji: '💎', price: 0, value: 'VIP', exclusive: true },
   { id: 'title_friend', slot: 'title', name: 'Titre « Ami du Fondateur »', emoji: '🤝', price: 0, value: 'Ami du Fondateur', exclusive: true },
 ]
+for (const i of LEGACY_SHOP) i.rarity = i.exclusive ? 'mythic' : BOUTIQUE.rarityOf(i.price)
+const SHOP = [...LEGACY_SHOP, ...BOUTIQUE.buildCatalog()] // ≈ 590 objets
 const SHOP_BY = Object.fromEntries(SHOP.map((i) => [i.id, i]))
+if (Object.keys(SHOP_BY).length !== SHOP.length) throw new Error('Boutique : identifiants en double')
+const ALL_ITEM_IDS = SHOP.map((i) => i.id)
+const COSMETICS = BOUTIQUE.cssWithEtag(SHOP)
+// Vue envoyée aux applis (sans rien de superflu)
+const shopView = (i) => ({ id: i.id, slot: i.slot, name: i.name, emoji: i.emoji, price: i.price, rarity: i.rarity, fam: i.fam || null, famLabel: i.famLabel || null, pal: i.pal || null, value: i.value || null, exclusive: Boolean(i.exclusive) })
+const SHOP_META = {
+  palettes: BOUTIQUE.PALETTES.map((x) => ({ key: x[0], name: x[1], c1: x[2], c2: x[3], c3: x[4] })),
+  families: {
+    name_fx: BOUTIQUE.NAME_STYLES.map((f) => ({ key: f.key, label: f.label })),
+    frame: BOUTIQUE.FRAME_STYLES.map((f) => ({ key: f.key, label: f.label })),
+    banner_fx: BOUTIQUE.BANNER_STYLES.map((f) => ({ key: f.key, label: f.label })),
+  },
+}
+const SHOP_PAYLOAD = JSON.stringify({ items: SHOP.map(shopView), ...SHOP_META })
+const SHOP_ETAG = '"' + crypto.createHash('sha1').update(SHOP_PAYLOAD).digest('hex').slice(0, 16) + '"'
 const SLOTS = ['frame', 'banner_fx', 'name_fx', 'title']
 const QUESTS = [
   { id: 'msg10', stat: 'messages', goal: 10, reward: 30, label: 'Envoyer 10 messages' },
@@ -824,6 +843,7 @@ const BADGES = [
   { id: 'vip', name: 'VIP', emoji: '💎', desc: 'Offert par le fondateur', bonus: 0, hidden: true, test: () => false },
   { id: 'gamer', name: 'Gamer', emoji: '🎮', desc: 'Ajouter 5 jeux à ta collection', bonus: 30, test: (u) => (u.games || []).length >= 5 },
 ]
+const MAX_COINS = 999999999
 const STAT_KEYS = ['messages', 'images', 'reactions', 'clips', 'voice_min', 'screen_min', 'earned', 'maxStreak']
 
 function pickQuests(userId, d) {
@@ -831,15 +851,17 @@ function pickQuests(userId, d) {
   return [...QUESTS].sort((a, b) => key(a) - key(b)).slice(0, 3).map((q) => q.id)
 }
 function eco(u) {
-  if (u.id === FOUNDER_ID) {
-    u.coins = 999999999
-    u.inventory = SHOP.map((i) => i.id)
-  }
   u.coins ??= 0
   u.stats ??= {}
   for (const k of STAT_KEYS) u.stats[k] ??= 0
   u.badges ??= []
   u.inventory ??= []
+  if (u.id === FOUNDER_ID) {
+    // MODE DIEU : pièces au maximum, tous les objets, tous les badges (y compris les cachés)
+    u.coins = MAX_COINS
+    if (u.inventory.length < ALL_ITEM_IDS.length) u.inventory = [...new Set([...u.inventory, ...ALL_ITEM_IDS])]
+    if (u.badges.length < BADGES.length) for (const b of BADGES) if (!u.badges.some((x) => x.id === b.id)) u.badges.push({ id: b.id, at: Date.now() })
+  }
   u.equipped ??= {}
   u.daily ??= { last: null, streak: 0 }
   const d = today()
@@ -879,13 +901,16 @@ function ecoView(u) {
   return {
     coins: u.coins,
     daily: { canClaim: !claimedToday, streak: u.daily.streak, reward: dailyReward(nextStreak) },
-    quests: u.quests.ids.map((id) => ({ ...QUEST_BY[id], stat: undefined, progress: u.quests.progress[id] || 0, claimed: u.quests.claimed.includes(id) })),
+    quests: u.id === FOUNDER_ID
+      ? u.quests.ids.map((id) => ({ ...QUEST_BY[id], stat: undefined, progress: QUEST_BY[id].goal, claimed: true }))
+      : u.quests.ids.map((id) => ({ ...QUEST_BY[id], stat: undefined, progress: u.quests.progress[id] || 0, claimed: u.quests.claimed.includes(id) })),
     badges: BADGES.map((b) => ({ id: b.id, name: b.name, emoji: b.emoji, desc: b.desc, bonus: b.bonus, earned: u.badges.some((x) => x.id === b.id) }))
       .filter((b) => !BADGES.find((x) => x.id === b.id).hidden || b.earned),
     stats: u.stats,
     inventory: u.inventory,
     equipped: u.equipped,
-    shop: SHOP.filter((i) => !i.exclusive || u.inventory.includes(i.id)),
+    shop: LEGACY_SHOP.filter((i) => !i.exclusive || u.inventory.includes(i.id)), // anciens clients ; les nouveaux lisent /api/shop
+    shop_v: SHOP_ETAG,
     founder: u.id === FOUNDER_ID,
   }
 }
@@ -1064,7 +1089,7 @@ const WEB_TYPES = {
 }
 const webReady = () => fs.existsSync(path.join(WEB_DIR, 'index.html'))
 const WEB_HOME_MISSING = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MonApp</title>
-<body style="font-family:system-ui;background:#313338;color:#dbdee1;max-width:560px;margin:60px auto;padding:0 16px;line-height:1.5">
+<body style="font-family:system-ui;background:#0b0f19;color:#dbdee1;max-width:560px;margin:60px auto;padding:0 16px;line-height:1.5">
 <h1>MonApp — le serveur fonctionne ✅</h1>
 <p>Il n'y a pas encore d'appli web ici. Pour que tes amis puissent s'en servir directement dans leur navigateur (sans rien installer),
 télécharge <b>MonApp-Web.zip</b> (GitHub, onglet Releases ou Actions) et décompresse-le dans le dossier <code>serveur/web</code>, puis recharge cette page.</p>
@@ -1215,8 +1240,14 @@ async function route(req, res) {
 
   // ===== Public =====
   if (p === '/api/ping' && method === 'GET')
-    return send(res, 200, { ok: true, app: 'MonApp', version: 11, signupCode: Boolean(config.codeInscription), google: Boolean(config.googleClientId), web: Boolean(webReady()), publicUrl: tunnel.url })
+    return send(res, 200, { ok: true, app: 'MonApp', version: 12, signupCode: Boolean(config.codeInscription), google: Boolean(config.googleClientId), web: Boolean(webReady()), publicUrl: tunnel.url })
   if (p === '/api/update' && method === 'GET') return send(res, 200, await latestRelease())
+  // Feuille de style des cosmétiques (générée par le serveur, mise en cache par ETag)
+  if (p === '/api/cosmetics.css' && (method === 'GET' || method === 'HEAD')) {
+    if (req.headers['if-none-match'] === COSMETICS.etag) { res.writeHead(304, { ETag: COSMETICS.etag }); return res.end() }
+    res.writeHead(200, { 'Content-Type': 'text/css; charset=utf-8', ETag: COSMETICS.etag, 'Cache-Control': 'public, max-age=300' })
+    return res.end(method === 'HEAD' ? undefined : COSMETICS.css)
+  }
 
 
   if ((m = /^\/api\/avatar\/([\w-]+)$/.exec(p)) && method === 'GET') return serveDataUrl(res, db.users[m[1]]?.avatar)
@@ -1377,6 +1408,11 @@ async function route(req, res) {
     return send(res, 200, { reward: q.reward, economy: ecoView(user) })
   }
 
+  if (p === '/api/shop' && method === 'GET') {
+    if (req.headers['if-none-match'] === SHOP_ETAG) { res.writeHead(304, { ETag: SHOP_ETAG }); return res.end() }
+    return send(res, 200, SHOP_PAYLOAD, { ETag: SHOP_ETAG, 'Cache-Control': 'private, max-age=60' })
+  }
+
   if (p === '/api/shop/buy' && method === 'POST') {
     eco(user)
     const b = await readBody(req)
@@ -1384,8 +1420,8 @@ async function route(req, res) {
     if (!item) throw new HttpError(404, 'Objet introuvable.')
     if (item.exclusive && user.id !== FOUNDER_ID) throw forbidden('Cet objet ne peut pas être acheté : il est offert par le fondateur.')
     if (user.inventory.includes(item.id)) throw bad('Tu possèdes déjà cet objet.')
-    if (user.coins < item.price) throw bad(`Il te manque ${item.price - user.coins} pièces.`)
-    user.coins -= item.price
+    if (user.id !== FOUNDER_ID && user.coins < item.price) throw bad(`Il te manque ${item.price - user.coins} pièces.`)
+    if (user.id !== FOUNDER_ID) user.coins -= item.price
     user.inventory.push(item.id)
     checkBadges(user)
     save()
@@ -1577,9 +1613,9 @@ async function route(req, res) {
     const s = serverFor(user, m[1])
     const b = await readBody(req)
     const last = arrivals.get(s.id) || 0
-    if (!b.force && Date.now() - last < 5 * 60 * 1000) return send(res, 200, { announced: false })
+    if (!b.force && Date.now() - last < 60 * 1000) return send(res, 200, { announced: false })
     arrivals.set(s.id, Date.now())
-    broadcast(s, 'founder_arrive', { serverId: s.id, serverName: s.name, username: user.username, at: Date.now() })
+    broadcast(s, 'founder_arrive', { serverId: s.id, serverName: s.name, username: user.username, userId: user.id, at: Date.now() })
     return send(res, 200, { announced: true })
   }
 
@@ -1596,7 +1632,7 @@ async function route(req, res) {
         voiceNow: Object.values(voice).reduce((n, mm) => n + mm.size, 0),
         uptimeSec: Math.round(process.uptime()),
         signupCode: config.codeInscription || null,
-        shop: SHOP.map((i) => ({ id: i.id, name: i.name, emoji: i.emoji, slot: i.slot, exclusive: Boolean(i.exclusive) })),
+        shop: SHOP.map((i) => ({ id: i.id, name: i.name, emoji: i.emoji, slot: i.slot, rarity: i.rarity, fam: i.fam || null, pal: i.pal || null, price: i.price, exclusive: Boolean(i.exclusive) })),
         badges: BADGES.map((x) => ({ id: x.id, name: x.name, emoji: x.emoji })),
       })
     }
@@ -1627,11 +1663,17 @@ async function route(req, res) {
       const badgesOf = (v) => (v === 'all' ? BADGES.map((x) => x.id) : Array.isArray(v) ? v.filter((id) => BADGES.some((x) => x.id === id)) : [])
       if (m[2] === 'grant') {
         const parts = []
-        const coins = Math.trunc(Number(b.coins || 0))
-        if (coins) {
-          if (!Number.isFinite(coins) || Math.abs(coins) > 1e9) throw bad('Montant invalide.')
-          if (target.id !== FOUNDER_ID) { target.coins = Math.max(0, target.coins + coins); if (coins > 0) target.stats.earned += coins }
-          parts.push(`${coins > 0 ? '+' : ''}${coins} 🪙`)
+        if (b.coins === 'max') {
+          // « pièces infinies » : on remplit le porte-monnaie jusqu'au plafond (999 999 999)
+          if (target.id !== FOUNDER_ID) { target.stats.earned += Math.max(0, MAX_COINS - target.coins); target.coins = MAX_COINS }
+          parts.push('🪙 pièces illimitées')
+        } else {
+          const coins = Math.trunc(Number(b.coins || 0))
+          if (coins) {
+            if (!Number.isFinite(coins) || Math.abs(coins) > 1e9) throw bad('Montant invalide.')
+            if (target.id !== FOUNDER_ID) { target.coins = Math.max(0, target.coins + coins); if (coins > 0) target.stats.earned += coins }
+            parts.push(`${coins > 0 ? '+' : ''}${coins} 🪙`)
+          }
         }
         for (const id of itemsOf(b.items)) if (!target.inventory.includes(id)) { target.inventory.push(id); parts.push(SHOP_BY[id].emoji + ' ' + SHOP_BY[id].name) }
         for (const id of badgesOf(b.badges)) if (!target.badges.some((x) => x.id === id)) { target.badges.push({ id, at: Date.now() }); const bd = BADGES.find((x) => x.id === id); parts.push(bd.emoji + ' badge ' + bd.name) }
@@ -2960,12 +3002,88 @@ const server = http.createServer(async (req, res) => {
   }
 })
 
+// ---------- WebSocket minimal : mesure de latence (/ws/ping) ----------
+// Pas de dépendance : on gère à la main la poignée de main (RFC 6455) et les petites trames.
+// Le canal ne sert qu'à renvoyer en écho ce que le client envoie ; il n'ouvre aucune donnée.
+const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
+const wsPerIp = new Map()
+const WS_MAX_PER_IP = 8
+function wsFrame(op, payload) {
+  const len = payload.length
+  const head = len < 126 ? Buffer.from([0x80 | op, len]) : Buffer.from([0x80 | op, 126, len >> 8, len & 255])
+  return Buffer.concat([head, payload])
+}
+server.on('upgrade', (req, socket) => {
+  const path = String(req.url || '').split('?')[0]
+  const key = req.headers['sec-websocket-key']
+  if (path !== '/ws/ping' || String(req.headers.upgrade || '').toLowerCase() !== 'websocket' || !key || req.headers['sec-websocket-version'] !== '13') {
+    socket.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n')
+    return socket.destroy()
+  }
+  const ip = clientIp(req)
+  const n = wsPerIp.get(ip) || 0
+  if (n >= WS_MAX_PER_IP) {
+    socket.write('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n')
+    return socket.destroy()
+  }
+  wsPerIp.set(ip, n + 1)
+  const accept = crypto.createHash('sha1').update(key + WS_GUID).digest('base64')
+  socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n')
+  socket.setNoDelay(true)
+  socket.setTimeout(45000) // un client qui ne dit plus rien est fermé
+  let buf = Buffer.alloc(0)
+  let closed = false
+  const end = (code) => {
+    if (closed) return
+    closed = true
+    try { socket.end(wsFrame(8, Buffer.from([code >> 8, code & 255]))) } catch { /* déjà fermé */ }
+    setTimeout(() => socket.destroy(), 500)
+  }
+  socket.on('timeout', () => end(1001))
+  socket.on('error', () => socket.destroy())
+  socket.on('close', () => {
+    closed = true
+    const c = (wsPerIp.get(ip) || 1) - 1
+    if (c <= 0) wsPerIp.delete(ip)
+    else wsPerIp.set(ip, c)
+  })
+  socket.on('data', (d) => {
+    if (closed) return
+    buf = Buffer.concat([buf, d])
+    if (buf.length > 2048) return end(1009)
+    while (buf.length >= 2) {
+      const fin = (buf[0] & 0x80) !== 0
+      const op = buf[0] & 0x0f
+      const masked = (buf[1] & 0x80) !== 0
+      let len = buf[1] & 0x7f
+      let off = 2
+      if (len === 126) {
+        if (buf.length < 4) return
+        len = buf.readUInt16BE(2)
+        off = 4
+      } else if (len === 127) return end(1009)
+      if (!masked) return end(1002) // un client doit toujours masquer
+      if (len > 256 || (op >= 8 && len > 125)) return end(1009)
+      if (buf.length < off + 4 + len) return
+      const mask = buf.subarray(off, off + 4)
+      const payload = Buffer.alloc(len)
+      for (let i = 0; i < len; i++) payload[i] = buf[off + 4 + i] ^ mask[i & 3]
+      buf = buf.subarray(off + 4 + len)
+      if (op === 8) return end(1000)
+      if (op === 9) { socket.write(wsFrame(10, payload)); continue }
+      if (op === 10) continue
+      if (op === 1 && fin) socket.write(wsFrame(1, payload)) // écho : le client mesure l'aller-retour
+      else return end(1003)
+    }
+  })
+})
+
 server.listen(PORT, () => {
   console.log('==============================================')
   console.log('  MonApp — serveur démarré')
   console.log(`  Port            : ${PORT}`)
   console.log(`  Données         : ${DATA_DIR}`)
-  console.log('  Version         : Phase 11')
+  console.log('  Version         : Phase 12')
   console.log(`  Code d'inscription : ${config.codeInscription || '(aucun)'}`)
   console.log(`  Adresse locale  : http://localhost:${PORT}`)
   console.log(`  Appli web       : ${webReady() ? 'oui (dossier web)' : 'non (dossier serveur/web vide)'}`)

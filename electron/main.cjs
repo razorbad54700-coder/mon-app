@@ -7,7 +7,7 @@ function createWindow() {
     height: 760,
     minWidth: 800,
     minHeight: 560,
-    backgroundColor: '#0b0b14',
+    backgroundColor: '#0b0f19',
     autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, preload: path.join(__dirname, 'preload.cjs') },
   })

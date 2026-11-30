@@ -19,6 +19,7 @@ export type User = {
   frame: string | null
   name_fx: string | null
   title: string | null
+  title_rarity?: Rarity | null
   name_colors?: string[]
   name_angle?: number
   name_anim?: boolean
@@ -348,7 +349,7 @@ export function imageToAvatar(file: File, size = 128, jpeg = false): Promise<str
 }
 
 // ---------- Messages ----------
-export type Author = Pick<User, 'id' | 'username' | 'avatar_url' | 'name_color' | 'name_font' | 'name_effect' | 'frame' | 'name_fx' | 'title' | 'founder'> & { nick: string | null; role_color: string | null }
+export type Author = Pick<User, 'id' | 'username' | 'avatar_url' | 'name_color' | 'name_font' | 'name_effect' | 'frame' | 'name_fx' | 'title' | 'title_rarity' | 'founder'> & { nick: string | null; role_color: string | null }
 export type Message = {
   id: string
   channelId: string
@@ -429,7 +430,14 @@ export const setVoiceState = (state: Partial<Omit<VoiceParticipant, 'userId'>>) 
 export const sendSignal = (to: string, data: unknown) => call('POST', '/voice/signal', { to, data })
 
 // ---------- Économie ----------
-export type ShopItem = { id: string; slot: 'frame' | 'banner_fx' | 'name_fx' | 'title'; name: string; emoji: string; price: number; value?: string; exclusive?: boolean }
+export type Rarity = 'common' | 'rare' | 'epic' | 'legendary' | 'mythic'
+export type ShopSlot = 'frame' | 'banner_fx' | 'name_fx' | 'title'
+export type ShopItem = {
+  id: string; slot: ShopSlot; name: string; emoji: string; price: number
+  value?: string | null; exclusive?: boolean; rarity?: Rarity; fam?: string | null; famLabel?: string | null; pal?: string | null
+}
+export type Palette = { key: string; name: string; c1: string; c2: string; c3: string }
+export type ShopCatalog = { items: ShopItem[]; palettes: Palette[]; families: Record<'name_fx' | 'frame' | 'banner_fx', { key: string; label: string }[]> }
 export type Quest = { id: string; label: string; goal: number; reward: number; progress: number; claimed: boolean }
 export type BadgeInfo = { id: string; name: string; emoji: string; desc: string; bonus: number; earned: boolean }
 export type Economy = {
@@ -440,10 +448,19 @@ export type Economy = {
   stats: Record<string, number>
   inventory: string[]
   equipped: Partial<Record<ShopItem['slot'], string>>
-  shop: ShopItem[]
+  shop: ShopItem[] // (anciens clients) la liste complète est sur getShop()
+  shop_v?: string
   founder?: boolean
 }
 export const getEconomy = () => call<Economy>('GET', '/economy')
+// Catalogue complet (≈ 590 objets) : mis en mémoire pour la session, par serveur
+let shopCache: { base: string; data: ShopCatalog } | null = null
+export async function getShop(force = false): Promise<ShopCatalog> {
+  if (!force && shopCache && shopCache.base === base) return shopCache.data
+  const data = await call<ShopCatalog>('GET', '/shop')
+  shopCache = { base, data }
+  return data
+}
 export const claimDaily = () => call<{ reward: number; economy: Economy }>('POST', '/economy/daily')
 export const claimQuest = (id: string) => call<{ reward: number; economy: Economy }>('POST', `/economy/quests/${id}/claim`)
 export const buyItem = async (itemId: string) => (await call<{ economy: Economy }>('POST', '/shop/buy', { itemId })).economy
@@ -558,7 +575,7 @@ export function isNewer(a: string, b: string): boolean {
 export const founderArrive = (serverId: string, force = false) => call<{ announced: boolean }>('POST', `/servers/${serverId}/arrive`, { force })
 export type AdminOverview = {
   users: number; online: number; servers: number; messages: number; voiceNow: number; uptimeSec: number; signupCode: string | null; reports?: number
-  shop: { id: string; name: string; emoji: string; slot: string; exclusive: boolean }[]
+  shop: { id: string; name: string; emoji: string; slot: string; exclusive: boolean; rarity?: string; fam?: string | null; pal?: string | null; price?: number }[]
   badges: { id: string; name: string; emoji: string }[]
 }
 export type AdminUser = {
@@ -568,7 +585,7 @@ export type AdminUser = {
 export type AdminServer = { id: string; name: string; owner: string; members: number; channels: number; lockdown: boolean; mine: boolean; invite: string; icon_url: string | null; boosts?: number }
 export const adminOverview = () => call<AdminOverview>('GET', '/admin/overview')
 export const adminUsers = async (q: string) => (await call<{ users: AdminUser[] }>('GET', `/admin/users?q=${encodeURIComponent(q)}`)).users
-export const adminGrant = (id: string, body: { coins?: number; items?: string[] | 'all'; badges?: string[] | 'all' }) => call<{ given: string[] }>('POST', `/admin/users/${id}/grant`, body)
+export const adminGrant = (id: string, body: { coins?: number | 'max'; items?: string[] | 'all'; badges?: string[] | 'all' }) => call<{ given: string[] }>('POST', `/admin/users/${id}/grant`, body)
 export const adminRevoke = (id: string, body: { coins?: number; items?: string[] | 'all'; badges?: string[] | 'all' }) => call<{ ok: boolean }>('POST', `/admin/users/${id}/revoke`, body)
 export const adminDisable = (id: string, disabled: boolean) => call<{ ok: boolean }>('POST', `/admin/users/${id}/disable`, { disabled })
 export const adminPassword = (id: string, password: string) => call<{ ok: boolean }>('POST', `/admin/users/${id}/password`, { password })

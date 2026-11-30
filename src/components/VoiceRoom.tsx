@@ -6,6 +6,7 @@ import ContextMenu, { type MenuItem } from './ContextMenu'
 import InviteVoiceModal from './InviteVoiceModal'
 import { fxClass, styleOf } from '../lib/nameStyle'
 import Icon from './Icon'
+import { HeadsetIcon, MicIcon } from './AnimIcons'
 import { SCREEN_PRESETS, setPrefs, usePrefs } from '../lib/prefs'
 import { canShareScreen, discardClip, joinVoice, leaveVoice, setScreenQuality, setStreamName, startClip, startScreen, stopClip, stopScreen, toggleCamera, toggleDeafen, toggleMute, toggleScreenAudio, useVoice } from '../lib/voice'
 import { BUILTIN } from '../lib/sounds'
@@ -47,6 +48,10 @@ export function ScreenPicker({ onPick, onClose }: { onPick: (id: string, name: s
             </button>
           ))}
         </div>
+        <details className="border-tip">
+          <summary>Un cadre jaune apparaît autour de la fenêtre partagée ?</summary>
+          <p>Ce cadre est dessiné par Windows lui-même, pas par MonApp. L’appli demande déjà à Windows de ne pas l’afficher ; sur Windows 11 il disparaît si le réglage <b>Paramètres › Confidentialité et sécurité › Bordures de capture d’écran</b> (ou « Capture d’écran ») est désactivé pour MonApp. Sinon, partage l’<b>écran entier</b> : il n’y a alors aucun cadre.</p>
+        </details>
         <button className="full ghost" onClick={onClose}>Annuler</button>
       </div>
     </div>
@@ -314,8 +319,8 @@ export default function VoiceRoom({ server, channel, me, members, onChanged, sta
               </button>
             ) : (
               <>
-                <button className={'vbtn' + (v.muted ? ' off' : '')} title={v.muted ? 'Réactiver le micro' : 'Couper le micro'} onClick={toggleMute}><Icon name={v.muted ? 'micoff' : 'mic'} size={22} /></button>
-                <button className={'vbtn' + (v.deafened ? ' off' : '')} title={v.deafened ? 'Réactiver le son' : 'Couper le son (sourdine)'} onClick={toggleDeafen}><Icon name={v.deafened ? 'headphonesoff' : 'headphones'} size={22} /></button>
+                <button className={'vbtn' + (v.muted ? ' off' : '')} title={v.muted ? 'Réactiver le micro' : 'Couper le micro'} onClick={toggleMute}><MicIcon muted={v.muted} size={22} /></button>
+                <button className={'vbtn' + (v.deafened ? ' off' : '')} title={v.deafened ? 'Réactiver le son' : 'Couper le son (sourdine)'} onClick={toggleDeafen}><HeadsetIcon deafened={v.deafened} size={22} /></button>
                 <button className={'vbtn' + (v.camera ? ' on' : '')} title={v.camera ? 'Éteindre la caméra' : 'Allumer la caméra'} onClick={() => void toggleCamera()}><Icon name="camera" size={22} /></button>
                 {perms.screen_share && (
                   v.screen

@@ -20,6 +20,8 @@ import { canShareScreen, joinVoice, leaveVoice, setStreamName, startScreen, stop
 import { STATUSES, fxClass, gradientCss, statusLabel, styleOf } from '../lib/nameStyle'
 import Icon from '../components/Icon'
 import FounderArrival from '../components/FounderArrival'
+import { GearButton, HeadsetIcon, MicIcon } from '../components/AnimIcons'
+import SignalBars from '../components/SignalBars'
 
 type View = 'channels' | 'main' | 'members'
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : 'Erreur')
@@ -61,7 +63,7 @@ export default function Home() {
   const [pending, setPending] = useState(0)
   const [menu, setMenu] = useState(false)
   const [pop, setPop] = useState(false)
-  const [arrival, setArrival] = useState<{ server: string; who: string; welcome?: boolean } | null>(null)
+  const [arrival, setArrival] = useState<{ server: string; who: string; welcome?: boolean; k: number } | null>(null)
   const [closed, setClosed] = useState<Record<string, boolean>>({})
   const [boostOpen, setBoostOpen] = useState(false)
   const [eventsOpen, setEventsOpen] = useState(false)
@@ -73,16 +75,26 @@ export default function Home() {
 
   const server = selId === '__home' ? null : servers.find((s) => s.id === selId) ?? servers[0] ?? null
 
-  // Le fondateur : annonce spectaculaire à chaque arrivée sur un serveur (le serveur limite à 1 fois / 5 min)
+  // Le fondateur : annonce spectaculaire à CHAQUE arrivée sur un serveur.
+  //  - chez lui : la cinématique repart de zéro (nouvelle clé = tout l'état est réinitialisé) à chaque changement de serveur,
+  //    y compris quand il repasse par l'Accueil puis revient ; elle ne recouvre pas l'accueil royal du début de session ;
+  //  - chez les autres membres : le serveur la diffuse (au plus une fois par minute et par serveur, pour ne pas les harceler).
   const curServerId = server?.id
+  const playArrival = useCallback((name: string) => {
+    if (profile?.founder) setArrival({ server: name, who: profile.username, k: Date.now() })
+  }, [profile?.founder, profile?.username])
   useEffect(() => {
-    if (profile?.founder && curServerId) void api.founderArrive(curServerId).catch(() => undefined)
+    if (!profile?.founder || !curServerId) return
+    void api.founderArrive(curServerId).catch(() => undefined)
+    if (arrival?.welcome) return // l'accueil royal est en cours : on ne le recouvre pas
+    playArrival(servers.find((x) => x.id === curServerId)?.name ?? '')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [curServerId, profile?.founder])
   // Et un accueil royal à la connexion
   useEffect(() => {
     if (!profile?.founder) return
     try { if (sessionStorage.getItem('founderWelcome')) return; sessionStorage.setItem('founderWelcome', '1') } catch { /* ignoré */ }
-    setArrival({ server: '', who: profile.username, welcome: true })
+    setArrival({ server: '', who: profile.username, welcome: true, k: Date.now() })
   }, [profile?.founder, profile?.username])
   const channel = server?.channels.find((c) => c.id === chanId) ?? server?.channels[0] ?? null
   const serverId = server?.id ?? null
@@ -173,7 +185,7 @@ export default function Home() {
       } else if (type === 'voice') {
         void latest.current.refreshServers()
       } else if (type === 'founder_arrive') {
-        setArrival({ server: data.serverName, who: data.username })
+        if (data.userId !== open.current.me) setArrival({ server: data.serverName, who: data.username, k: Date.now() }) // le fondateur voit déjà la sienne en local
       } else if (type === 'voice_invite') {
         playUi('invite')
         setInvite({ id: data.id, from: data.from, serverName: data.serverName, channelName: data.channelName, founder: Boolean(data.founder) })
@@ -321,13 +333,18 @@ export default function Home() {
           <Icon name="home" size={24} />
           {pending + dms.reduce((a, d) => a + d.unread, 0) > 0 && <span className="badge">{pending + dms.reduce((a, d) => a + d.unread, 0)}</span>}
         </button>
+        {profile.founder && (
+          <Link to="/admin" className="rail-btn admin-btn" title="Panneau Fondateur · Mode Dieu" aria-label="Ouvrir le panneau d’administration">
+            <span aria-hidden="true">👑</span>
+          </Link>
+        )}
         <div className="rail-sep" />
         {servers.map((s) => (
           <button
             key={s.id}
             className={'rail-btn' + (s.id === server?.id ? ' active' : '') + ((s.boost?.level ?? 0) >= 2 ? ' boosted' : '')}
             title={s.name}
-            onClick={() => { setSelId(s.id); setChanId(null); setView('channels'); setOpenMember(null); setMenu(false) }}
+            onClick={() => { if (s.id === server?.id) playArrival(s.name); setSelId(s.id); setChanId(null); setView('channels'); setOpenMember(null); setMenu(false) }}
           >
             {s.icon_url ? <img src={s.icon_url} alt={s.name} className="rail-icon" /> : [...s.name][0]?.toUpperCase()}
             {(s.boost?.level ?? 0) > 0 && <span className={'rail-boost l' + s.boost?.level} title={`Niveau ${s.boost?.level}`}><Icon name="rocket" size={10} /></span>}
@@ -466,10 +483,9 @@ export default function Home() {
             )}
             <div className="call-top">
               <div style={{ minWidth: 0, flex: 1 }}>
-                <div className="state"><Icon name="signal" size={14} /> Voix connectée</div>
+                <div className="state"><SignalBars ping={v.ping} loss={v.loss} size={14} /> Voix connectée</div>
                 <button className="sub ellipsis call-link" onClick={() => { if (callServer) { setSelId(callServer.id); setChanId(v.channelId); setView('main') } }} title="Revenir au salon vocal">{callChan?.name ?? '…'}{callServer ? ` / ${callServer.name}` : ''}</button>
               </div>
-              <span className={'ping' + ((v.ping ?? 0) > 200 ? ' bad' : (v.ping ?? 0) > 100 ? ' mid' : '')} title={v.ping != null ? `Latence : ${v.ping} ms` : 'Latence…'}><Icon name="signal" size={18} /></span>
               <button className="iconbtn" title="Quitter le vocal" onClick={() => void leaveVoice()}><Icon name="phoneoff" size={18} /></button>
             </div>
             <div className="call-btns">
@@ -490,9 +506,9 @@ export default function Home() {
               <div className="sub ellipsis">{profile.activity?.name ? <><Icon name="gamepad" size={12} /> {profile.activity.name}</> : profile.custom_status ? `${profile.custom_status.emoji} ${profile.custom_status.text}` : statusLabel(profile.status)}</div>
             </span>
           </button>
-          <button className={'iconbtn' + (v.muted ? ' on' : '')} title={v.muted ? 'Réactiver le micro' : 'Couper le micro'} onClick={toggleMute} disabled={!v.channelId}><Icon name={v.muted ? 'micoff' : 'mic'} size={20} /></button>
-          <button className={'iconbtn' + (v.deafened ? ' on' : '')} title={v.deafened ? 'Réactiver le son' : 'Couper le son'} onClick={toggleDeafen} disabled={!v.channelId}><Icon name={v.deafened ? 'headphonesoff' : 'headphones'} size={20} /></button>
-          <Link to="/profile"><button className="iconbtn" title="Paramètres utilisateur"><Icon name="gear" size={20} /></button></Link>
+          <button className={'iconbtn' + (v.muted ? ' on' : '')} title={v.muted ? 'Réactiver le micro' : 'Couper le micro'} onClick={toggleMute} disabled={!v.channelId}><MicIcon muted={v.muted} size={20} /></button>
+          <button className={'iconbtn' + (v.deafened ? ' on' : '')} title={v.deafened ? 'Réactiver le son' : 'Couper le son'} onClick={toggleDeafen} disabled={!v.channelId}><HeadsetIcon deafened={v.deafened} size={20} /></button>
+          <GearButton size={20} />
           {pop && (
             <div className="popover" onClick={() => setPop(false)}>
               {STATUSES.filter((s) => s.id !== 'offline').map((s) => (
@@ -514,7 +530,7 @@ export default function Home() {
 
       {/* Zone principale */}
       <main className="chat">
-        {arrival && <FounderArrival server={arrival.server} who={arrival.who} welcome={arrival.welcome} onDone={() => setArrival(null)} />}
+        {arrival && <FounderArrival key={arrival.k} server={arrival.server} who={arrival.who} welcome={arrival.welcome} onDone={() => setArrival(null)} />}
         {toast && <div className="toast" onClick={() => setToast(null)}>{toast}</div>}
         {!api.isHosted && upd?.enabled && upd.version && api.isNewer(upd.version, api.APP_VERSION) && !updHidden && (
           <div className="toast" style={{ background: '#5865f233', color: '#c9cdfb', top: toast ? 44 : 0 }}>
@@ -568,7 +584,7 @@ export default function Home() {
                     <Avatar url={m.avatar_url} name={m.username} status={m.status} size={34} frame={m.frame} />
                     <span style={{ minWidth: 0 }}>
                       <span className={'ellipsis ' + (fxClass(m.name_fx) ?? '')} style={{ display: 'block', ...css }}>{api.displayName(m)}{m.founder && <span className="crown" title="Fondateur"> 👑</span>}</span>
-                      {m.title && <span className="title-tag" style={{ display: 'block', margin: 0 }}>{m.title}</span>}
+                      {m.title && <span className="title-tag" data-r={m.title_rarity ?? undefined} style={{ display: 'block', margin: 0 }}>{m.title}</span>}
                       {m.activity?.name ? <span className="muted ellipsis activity" style={{ display: 'block', fontSize: 12 }}><Icon name="gamepad" size={12} /> {m.activity.name}</span> : m.custom_status && <span className="muted ellipsis" style={{ display: 'block', fontSize: 12 }}>{m.custom_status.emoji} {m.custom_status.text}</span>}
                     </span>
                   </button>

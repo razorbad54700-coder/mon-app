@@ -61,7 +61,7 @@ export default function MemberCard({
             <div className="muted">{member.nick ? `${u.username} · ` : ''}{u.pronouns}{u.pronouns && ' · '}{statusLabel(u.status)}</div>
           </div>
         </div>
-        {u.title && <div className="title-tag">{u.title}</div>}
+        {u.title && <div className="title-tag" data-r={u.title_rarity ?? undefined}>{u.title}</div>}
         {prof && prof.badges.length > 0 && <div className="badges">{prof.badges.map((b) => <span key={b} title={b}>{BADGE_EMOJI[b] ?? '🏅'}</span>)}</div>}
         {u.custom_status && <p>{u.custom_status.emoji} {u.custom_status.text}</p>}
         {prof?.tagline && <div className="muted">{prof.tagline}</div>}

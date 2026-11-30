@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import * as api from './api'
+import { loadCosmetics } from './cosmetics'
 import { startEvents, stopEvents } from './events'
 import { leaveVoice } from './voice'
 import type { User } from './api'
@@ -54,6 +55,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       })
     }, 20000)
     return () => clearInterval(t)
+  }, [phase])
+
+  // Cosmétiques de la boutique (feuille de style fournie par le serveur)
+  useEffect(() => {
+    if (phase === 'in') void loadCosmetics()
   }, [phase])
 
   // Flux d'événements en direct : actif tant qu'on est connecté

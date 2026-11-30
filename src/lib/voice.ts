@@ -2,6 +2,7 @@
 // Le serveur ne sert que d'intermédiaire pour la mise en relation ("signalisation").
 import { useEffect, useState } from 'react'
 import * as api from './api'
+import { startLatencyProbe } from './latency'
 import { subscribe } from './events'
 import { SCREEN_PRESETS, getPrefs, setPrefs } from './prefs'
 import { playBuiltin, playUi, playUrl } from './sounds'
@@ -24,7 +25,9 @@ export type VoiceState = {
   error: string | null
   streamName: string | null // nom de la fenêtre / de l'écran partagé
   screenAudio: boolean // le son du partage est-il envoyé ?
-  ping: number | null
+  ping: number | null // latence vers le serveur (ms)
+  loss: number | null // paquets perdus (%)
+  latSource: 'ws' | 'http' | null
 }
 
 const initial: VoiceState = {
@@ -46,6 +49,8 @@ const initial: VoiceState = {
   streamName: null,
   screenAudio: false,
   ping: null,
+  loss: null,
+  latSource: null,
 }
 
 let state: VoiceState = initial
@@ -96,6 +101,10 @@ let mutedBeforeDeafen = false
 let iceServers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }]
 let audioCtx: AudioContext | null = null
 let pingTimer: ReturnType<typeof setInterval> | null = null
+let stopProbe: (() => void) | null = null
+let probeLoss = 0
+let rtcLoss: number | null = null
+const rtcPrev = new Map<string, { lost: number; recv: number }>()
 let nextStreamName: string | null = null
 
 const sendSignal = (to: string, data: unknown) => {
@@ -286,9 +295,38 @@ async function handleSignal(from: string, data: { description?: RTCSessionDescri
   }
 }
 
+// Pertes de paquets audio réellement constatées sur les liaisons WebRTC (différence entre deux relevés)
+async function sampleRtcLoss() {
+  let dl = 0
+  let dr = 0
+  let any = false
+  for (const [id, p] of peers) {
+    try {
+      const stats = await p.pc.getStats()
+      stats.forEach((r: { type: string; kind?: string; id: string; packetsLost?: number; packetsReceived?: number }) => {
+        if (r.type !== 'inbound-rtp' || r.kind !== 'audio') return
+        any = true
+        const key = id + ':' + r.id
+        const lost = r.packetsLost ?? 0
+        const recv = r.packetsReceived ?? 0
+        const prev = rtcPrev.get(key)
+        if (prev) { dl += Math.max(0, lost - prev.lost); dr += Math.max(0, recv - prev.recv) }
+        rtcPrev.set(key, { lost, recv })
+      })
+    } catch { /* liaison en cours de fermeture */ }
+  }
+  rtcLoss = any && dl + dr > 0 ? Math.round((dl / (dl + dr)) * 1000) / 10 : any ? 0 : null
+  if (state.channelId) set({ loss: Math.max(probeLoss, rtcLoss ?? 0) })
+}
+
 function cleanup() {
   if (pingTimer) clearInterval(pingTimer)
   pingTimer = null
+  stopProbe?.()
+  stopProbe = null
+  rtcPrev.clear()
+  probeLoss = 0
+  rtcLoss = null
   for (const id of [...peers.keys()]) dropPeer(id)
   monitors.forEach((stop) => stop())
   monitors.clear()
@@ -383,9 +421,14 @@ export async function joinVoice(channelId: string, userId: string) {
     if (local.getAudioTracks().length) monitor(userId, local)
     for (const p of participants) if (p.userId !== userId) createPeer(p.userId)
     playUi('join')
-    const measure = () => void api.pingServer().then((ms) => set({ ping: ms })).catch(() => set({ ping: null }))
-    measure()
-    pingTimer = setInterval(measure, 8000)
+    // Qualité de la connexion : sondes WebSocket vers le serveur + statistiques WebRTC des appels en cours
+    probeLoss = 0
+    rtcLoss = null
+    stopProbe = startLatencyProbe((s) => {
+      probeLoss = s.loss
+      set({ ping: s.ms, loss: Math.max(probeLoss, rtcLoss ?? 0), latSource: s.source })
+    })
+    pingTimer = setInterval(() => void sampleRtcLoss(), 4000)
   } catch (e) {
     cleanup()
     set({ ...initial, error: errMsg(e) })

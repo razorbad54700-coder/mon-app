@@ -23,7 +23,7 @@ export default function AdminPage() {
     <div className="center" style={{ alignItems: 'start' }}>
       <div className="card wide admin">
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h1 style={{ margin: 0 }}>👑 Panneau du Fondateur</h1>
+          <h1 style={{ margin: 0 }} className="god-title">👑 Panneau du Fondateur <span className="god-pill">MODE DIEU</span></h1>
           <Link to="/"><button className="ghost small">Retour</button></Link>
         </div>
         <div className="tabs">
@@ -44,7 +44,15 @@ export default function AdminPage() {
               <div className="stat"><b>{ov.reports ?? 0}</b>signalements</div>
             </div>
             <p className="muted">Code d’inscription : <b>{ov.signupCode ?? 'aucun'}</b></p>
-            <p className="muted">Tu as toutes les permissions sur tous les serveurs où tu es entré, la boutique est gratuite pour toi, et personne ne peut te bannir, exclure ou mettre en pause.</p>
+            <div className="god-list">
+              <b>Ce que le Mode Dieu te donne :</b>
+              <ul>
+                <li>Toutes les permissions sur tous les serveurs où tu es entré ; personne ne peut te bannir, exclure ou mettre en pause.</li>
+                <li>Pièces illimitées, les {ov.shop.length} objets de la boutique (gratuits, équipables sans limite) et tous les badges.</li>
+                <li>Toutes les quêtes comptent comme accomplies.</li>
+                <li>Onglet « Joueurs » : donner ou retirer n’importe quoi à n’importe qui, y compris des pièces illimitées ou « tout le catalogue » en un clic.</li>
+              </ul>
+            </div>
           </>
         )}
         {tab === 'users' && ov && <Users ov={ov} say={say} fail={fail} />}
@@ -64,11 +72,21 @@ function Users({ ov, say, fail }: P & { ov: api.AdminOverview }) {
   const [sel, setSel] = useState<api.AdminUser | null>(null)
   const [coins, setCoins] = useState('')
   const [items, setItems] = useState<string[]>([])
+  const [allItems, setAllItems] = useState(false)
+  const [allBadges, setAllBadges] = useState(false)
+  const [maxCoins, setMaxCoins] = useState(false)
+  const [iq, setIq] = useState('')
+  const [islot, setIslot] = useState('')
+  const [shown, setShown] = useState(80)
   const [badges, setBadges] = useState<string[]>([])
   const [pw, setPw] = useState('')
   const load = useCallback(() => { api.adminUsers(q).then(setList).catch(fail) }, [q, fail])
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t) }, [load])
   const toggle = (arr: string[], set: (a: string[]) => void, id: string) => set(arr.includes(id) ? arr.filter((x) => x !== id) : [...arr, id])
+  const needle = iq.trim().toLowerCase()
+  const matches = ov.shop.filter((i) => (!islot || i.slot === islot) && (!needle || i.name.toLowerCase().includes(needle) || i.id.includes(needle)))
+  const reset = () => { setItems([]); setBadges([]); setCoins(''); setAllItems(false); setAllBadges(false); setMaxCoins(false); setIq(''); setIslot(''); setShown(80) }
+  const payload = () => ({ coins: maxCoins ? ('max' as const) : Number(coins) || 0, items: allItems ? ('all' as const) : items, badges: allBadges ? ('all' as const) : badges })
 
   async function run(fn: () => Promise<unknown>, ok: string) {
     try { await fn(); say(true, ok); load() } catch (e) { fail(e) }
@@ -82,25 +100,43 @@ function Users({ ov, say, fail }: P & { ov: api.AdminOverview }) {
             <b>{u.founder && '👑 '}{u.username}</b> {u.disabled && <span className="error">(désactivé)</span>}
             <div className="muted">{u.status === 'offline' ? 'hors ligne' : u.status} · {u.coins.toLocaleString('fr-FR')} 🪙 · {u.items} objets · {u.badges} badges · {u.servers} serveurs</div>
           </div>
-          {!u.founder && <button className="small" onClick={() => { setSel(sel?.id === u.id ? null : u); setItems([]); setBadges([]); setCoins('') }}>Gérer</button>}
+          {!u.founder && <button className="small" onClick={() => { setSel(sel?.id === u.id ? null : u); reset() }}>Gérer</button>}
         </div>
       ))}
       {sel && (
         <div className="box">
           <h3 style={{ marginTop: 0 }}>Gérer {sel.username}</h3>
           <div className="row">
-            <input style={{ maxWidth: 140 }} type="number" placeholder="Pièces" value={coins} onChange={(e) => setCoins(e.target.value)} />
-            <button className="small" onClick={() => void run(async () => { const r = await api.adminGrant(sel.id, { coins: Number(coins) || 0, items, badges }); say(true, 'Donné : ' + r.given.join(', ')) }, 'Fait ✅')}>🎁 Donner la sélection</button>
-            <button className="small ghost" onClick={() => void run(() => api.adminRevoke(sel.id, { coins: Number(coins) || 0, items, badges }), 'Retiré ✅')}>Retirer la sélection</button>
+            <input style={{ maxWidth: 140 }} type="number" placeholder="Pièces" value={coins} disabled={maxCoins} onChange={(e) => setCoins(e.target.value)} />
+            <span className={'chip' + (maxCoins ? ' on' : '')} onClick={() => setMaxCoins(!maxCoins)} title="Remplit le porte-monnaie jusqu'au maximum (999 999 999)">∞ Pièces illimitées</span>
           </div>
-          <p className="muted" style={{ marginBottom: 4 }}>Objets (clique pour sélectionner) :</p>
-          <div className="chips">
-            <span className={'chip' + (items.length === ov.shop.length ? ' on' : '')} onClick={() => setItems(items.length === ov.shop.length ? [] : ov.shop.map((i) => i.id))}>★ Tout</span>
-            {ov.shop.map((i) => <span key={i.id} className={'chip' + (items.includes(i.id) ? ' on' : '')} onClick={() => toggle(items, setItems, i.id)}>{i.emoji} {i.name}{i.exclusive ? ' ✦' : ''}</span>)}
+          <div className="row" style={{ marginTop: 8 }}>
+            <button className="small" onClick={() => void run(async () => { const r = await api.adminGrant(sel.id, payload()); say(true, 'Donné : ' + (r.given.length > 8 ? `${r.given.length} choses (${r.given.slice(0, 4).join(', ')}…)` : r.given.join(', '))) }, 'Fait ✅')}>🎁 Donner la sélection</button>
+            <button className="small ghost" onClick={() => void run(() => api.adminRevoke(sel.id, { ...payload(), coins: maxCoins ? 0 : Number(coins) || 0 }), 'Retiré ✅')}>Retirer la sélection</button>
+            <button className="small gold" onClick={() => { if (confirm(`MODE DIEU : donner à ${sel.username} les pièces illimitées, tous les objets et tous les badges ?`)) void run(async () => { const r = await api.adminGrant(sel.id, { coins: 'max', items: 'all', badges: 'all' }); say(true, `Tout donné à ${sel.username} (${r.given.length} choses)`) }, 'Fait ✅') }}>👑 Tout donner</button>
           </div>
+          <p className="muted" style={{ marginBottom: 4 }}>Objets : {allItems ? `tout le catalogue (${ov.shop.length})` : `${items.length} sélectionné${items.length > 1 ? 's' : ''}`}</p>
+          <div className="row">
+            <input style={{ flex: '1 1 160px' }} placeholder="Chercher un objet (nom, couleur…)" value={iq} onChange={(e) => { setIq(e.target.value); setShown(80) }} />
+            <select value={islot} onChange={(e) => { setIslot(e.target.value); setShown(80) }}>
+              <option value="">Tous les types</option><option value="name_fx">Pseudos</option><option value="frame">Cadres</option><option value="banner_fx">Bannières</option><option value="title">Titres</option>
+            </select>
+          </div>
+          <div className="chips" style={{ marginTop: 6 }}>
+            <span className={'chip' + (allItems ? ' on' : '')} onClick={() => setAllItems(!allItems)}>★ Tout le catalogue</span>
+            {!allItems && <span className="chip" onClick={() => { const ids = matches.map((i) => i.id); const all = ids.every((id) => items.includes(id)); setItems(all ? items.filter((id) => !ids.includes(id)) : [...new Set([...items, ...ids])]) }}>☑ {matches.length} résultat{matches.length > 1 ? 's' : ''} : tout cocher / décocher</span>}
+          </div>
+          {!allItems && (
+            <div className="chips" style={{ marginTop: 6, maxHeight: 220, overflowY: 'auto' }}>
+              {matches.slice(0, shown).map((i) => <span key={i.id} className={'chip' + (items.includes(i.id) ? ' on' : '')} onClick={() => toggle(items, setItems, i.id)}>{i.emoji} {i.name}{i.exclusive ? ' ✦' : ''}</span>)}
+              {matches.length > shown && <span className="chip" onClick={() => setShown(shown + 120)}>… +{matches.length - shown} (afficher plus)</span>}
+              {matches.length === 0 && <span className="muted">Aucun objet.</span>}
+            </div>
+          )}
           <p className="muted" style={{ marginBottom: 4 }}>Badges :</p>
           <div className="chips">
-            {ov.badges.map((b) => <span key={b.id} className={'chip' + (badges.includes(b.id) ? ' on' : '')} onClick={() => toggle(badges, setBadges, b.id)}>{b.emoji} {b.name}</span>)}
+            <span className={'chip' + (allBadges ? ' on' : '')} onClick={() => setAllBadges(!allBadges)}>★ Tous</span>
+            {!allBadges && ov.badges.map((b) => <span key={b.id} className={'chip' + (badges.includes(b.id) ? ' on' : '')} onClick={() => toggle(badges, setBadges, b.id)}>{b.emoji} {b.name}</span>)}
           </div>
           <div className="row" style={{ marginTop: 12 }}>
             <input style={{ maxWidth: 200 }} type="text" placeholder="Nouveau mot de passe" value={pw} onChange={(e) => setPw(e.target.value)} />

@@ -329,7 +329,7 @@ export default function ChatView({
                   <Avatar url={m.author.avatar_url} name={m.author.username} size={36} frame={m.author.frame} />
                   {m.author.founder && <span title="Fondateur" className="crown">👑</span>}
                   <span className={fxClass(m.author.name_fx)} style={nameCss}>{api.displayName(m.author)}</span>
-                  {m.author.title && <span className="title-tag">{m.author.title}</span>}
+                  {m.author.title && <span className="title-tag" data-r={m.author.title_rarity ?? undefined}>{m.author.title}</span>}
                   <span className="muted">{fmt(m.created)}</span>
                 </div>
               )}
