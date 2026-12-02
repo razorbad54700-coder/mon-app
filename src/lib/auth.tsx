@@ -3,6 +3,7 @@ import * as api from './api'
 import { loadCosmetics } from './cosmetics'
 import { startEvents, stopEvents } from './events'
 import { leaveVoice } from './voice'
+import { forgetCurrentAccount, rememberAccount } from './accounts'
 import type { User } from './api'
 
 type Phase = 'loading' | 'out' | 'in' | 'unreachable'
@@ -57,6 +58,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => clearInterval(t)
   }, [phase])
 
+  // Mémorise la session pour pouvoir basculer entre plusieurs comptes
+  useEffect(() => { if (phase === 'in' && profile) rememberAccount(profile.username) }, [phase, profile?.username]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Cosmétiques de la boutique (feuille de style fournie par le serveur)
   useEffect(() => {
     if (phase === 'in') void loadCosmetics()
@@ -79,6 +83,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [])
   const logout = useCallback(async () => {
     await leaveVoice()
+    forgetCurrentAccount()
     await api.signOut()
     setProfile(null)
     setPhase('out')

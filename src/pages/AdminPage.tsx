@@ -4,7 +4,7 @@ import * as api from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { askText } from '../lib/dialog'
 
-type Tab = 'overview' | 'users' | 'servers' | 'reports' | 'announce'
+type Tab = 'overview' | 'users' | 'servers' | 'reports' | 'announce' | 'host'
 
 const fmtUp = (s: number) => `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`
 
@@ -27,7 +27,7 @@ export default function AdminPage() {
           <Link to="/"><button className="ghost small">Retour</button></Link>
         </div>
         <div className="tabs">
-          {([['overview', '📊 Aperçu'], ['users', '👥 Joueurs'], ['servers', '🏰 Serveurs'], ['reports', ov?.reports ? `🚩 Signalements (${ov.reports})` : '🚩 Signalements'], ['announce', '📢 Annonce']] as [Tab, string][]).map(([id, l]) => (
+          {([['overview', '📊 Aperçu'], ['users', '👥 Joueurs'], ['servers', '🏰 Serveurs'], ['reports', ov?.reports ? `🚩 Signalements (${ov.reports})` : '🚩 Signalements'], ['announce', '📢 Annonce'], ['host', '🖥 Hébergement']] as [Tab, string][]).map(([id, l]) => (
             <button key={id} className={tab === id ? 'on' : 'ghost'} onClick={() => { setTab(id); setMsg(null) }}>{l}</button>
           ))}
         </div>
@@ -59,7 +59,49 @@ export default function AdminPage() {
         {tab === 'servers' && <Servers say={say} fail={fail} />}
         {tab === 'reports' && <Reports say={say} fail={fail} onCount={(n) => setOv((o) => (o ? { ...o, reports: n } : o))} />}
         {tab === 'announce' && <Announce say={say} fail={fail} />}
+        {tab === 'host' && <Host say={say} fail={fail} />}
       </div>
+    </div>
+  )
+}
+
+function Host({ say, fail }: P) {
+  const [st, setSt] = useState<Awaited<ReturnType<typeof api.adminStatus>> | null>(null)
+  const [bk, setBk] = useState<api.BackupInfo | null>(null)
+  const load = useCallback(() => {
+    api.adminStatus().then(setSt).catch(fail)
+    api.adminBackups().then(setBk).catch(fail)
+  }, [fail])
+  useEffect(() => { load() }, [load])
+  const mo = (b: number) => (b / 1048576).toFixed(1) + ' Mo'
+  return (
+    <div>
+      {st && (
+        <div className="stats">
+          <div className="stat"><b>{st.online}</b>en ligne</div>
+          <div className="stat"><b>{st.inVoice}</b>en vocal</div>
+          <div className="stat"><b>{st.users}</b>comptes</div>
+          <div className="stat"><b>{st.servers}</b>serveurs</div>
+          <div className="stat"><b>{st.filesMo} Mo</b>{st.quotaMo ? `sur ${st.quotaMo} Mo` : 'fichiers'}</div>
+          <div className="stat"><b>{fmtUp(st.uptime)}</b>allumé</div>
+        </div>
+      )}
+      <p className="muted">Page d’état publique à partager avec tes amis : <a href={api.serverStatusUrl()} target="_blank" rel="noreferrer">{api.serverStatusUrl()}</a></p>
+
+      <div className="section-title"><span>Sauvegardes</span></div>
+      <p className="muted">
+        {bk ? `Une sauvegarde automatique est faite toutes les ${bk.everyHours} h. ` : ''}
+        {bk?.last ? `Dernière : ${new Date(bk.last.at).toLocaleString('fr-FR')} (${bk.last.reason}).` : 'Aucune sauvegarde faite depuis le démarrage.'}
+      </p>
+      <div className="row">
+        <button className="small" onClick={() => void api.adminBackupNow().then(() => { say(true, 'Sauvegarde faite ✅'); load() }).catch(fail)}>Sauvegarder maintenant</button>
+      </div>
+      {bk?.backups.map((b) => <div key={b.file} className="modline"><span>{b.file}</span><span className="muted">{mo(b.bytes)}</span></div>)}
+      <p className="muted">Pour restaurer une sauvegarde : ferme le serveur, puis lance <code>node outils/restaurer.js</code> dans le dossier du serveur (voir LISEZMOI.txt).</p>
+
+      <div className="section-title"><span>Redémarrage</span></div>
+      <p className="muted">Coupe puis relance le serveur (utile après une mise à jour des fichiers). Ça ne marche que si tu l’as lancé avec <code>lancer-serveur.bat</code> : sinon il s’éteint simplement.</p>
+      <button className="small danger" onClick={() => { if (confirm('Redémarrer le serveur ? Tout le monde sera déconnecté quelques secondes.')) void api.adminRestart().then(() => say(true, 'Redémarrage en cours…')).catch(fail) }}>Redémarrer le serveur</button>
     </div>
   )
 }

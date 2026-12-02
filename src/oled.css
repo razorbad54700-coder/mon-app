@@ -124,3 +124,27 @@ html[data-motion="reduced"] body::before, html[data-motion="reduced"] .fx.nfx_fo
   .chanpanel::before, .members::before { background: #070910; }
   .card, .modal, .menu, .popover, .ctxmenu, .picker, .toast, .invite-toast { background: #0a0e18; }
 }
+
+/* ======================= Thèmes (Profil → Apparence) ======================= */
+html[data-theme="night"] { --bg: #0f1530; --panel: #0a0f26; --panel2: #070b1d; --rail: #050818; --hover: #18204a; --line: #222c5a; --surface-1: #0a0f26; --surface-2: #070b1d; --surface-3: #050818; --glass-panel: rgba(10, 15, 38, .78); --glass-float: rgba(14, 20, 48, .74); }
+html[data-theme="night"], html[data-theme="night"] body { background: #0f1530; }
+html[data-theme="night"] .composer, html[data-theme="night"] .msg textarea { background: #182050; }
+html[data-theme="night"] .sidepanel, html[data-theme="night"] .mention-list { background: #0a0f26; }
+html[data-theme="night"] .msg:hover, html[data-theme="night"] .msg.active { background: #151c40; }
+
+html[data-theme="graphite"] { --bg: #1a1b20; --panel: #131418; --panel2: #101114; --rail: #0c0d10; --hover: #25262d; --line: #2c2e36; --muted: #9a9ca6; --surface-1: #131418; --surface-2: #101114; --surface-3: #0c0d10; --glass-panel: rgba(19, 20, 24, .8); --glass-float: rgba(26, 27, 32, .76); }
+html[data-theme="graphite"], html[data-theme="graphite"] body { background: #1a1b20; }
+html[data-theme="graphite"] body::before { opacity: .35; }
+html[data-theme="graphite"] .composer, html[data-theme="graphite"] .msg textarea { background: #25262d; }
+html[data-theme="graphite"] .sidepanel, html[data-theme="graphite"] .mention-list { background: #131418; }
+html[data-theme="graphite"] .msg:hover, html[data-theme="graphite"] .msg.active { background: #202127; }
+
+html[data-theme="contrast"] { --bg: #000; --panel: #000; --panel2: #000; --rail: #000; --hover: #1d1d1d; --line: rgba(255, 255, 255, .45); --muted: #d4d8e4; --text: #fff; --text2: #fff; --stroke: rgba(255, 255, 255, .4); --stroke-2: rgba(255, 255, 255, .6); --surface-1: #000; --surface-2: #000; --surface-3: #000; --glass-panel: #000; --glass-float: #05060a; }
+html[data-theme="contrast"], html[data-theme="contrast"] body { background: #000; }
+html[data-theme="contrast"] body::before { display: none; }
+html[data-theme="contrast"] .composer, html[data-theme="contrast"] .msg textarea { background: #101010; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .55); }
+html[data-theme="contrast"] .sidepanel, html[data-theme="contrast"] .mention-list, html[data-theme="contrast"] .cmenu { background: #000; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .5); }
+html[data-theme="contrast"] .muted { color: #d4d8e4; }
+html[data-theme="contrast"] a { text-decoration: underline; }
+html[data-theme="contrast"] button:focus-visible, html[data-theme="contrast"] input:focus-visible, html[data-theme="contrast"] select:focus-visible, html[data-theme="contrast"] textarea:focus-visible { outline: 3px solid #ffe600; outline-offset: 2px; }
+html[data-theme="contrast"] .rail::before, html[data-theme="contrast"] .chanpanel::before, html[data-theme="contrast"] .members::before { backdrop-filter: none; background: #000; }

@@ -86,3 +86,23 @@ Un compte spécial est **codé en dur** dans `serveur/server.js` (constante `FOU
 - **Panneau fondateur** (menu de ton profil en bas à gauche → « 👑 Panneau fondateur ») : stats, donner pièces/objets/badges à n'importe qui, retirer, changer un mot de passe, désactiver un compte, entrer/verrouiller/supprimer n'importe quel serveur, annonce à tous.
 - **Annonce « LE FONDATEUR ARRIVE »** : animation plein écran vue par tous les membres quand tu ouvres un serveur (rejouée à chaque changement de serveur ; diffusée aux autres au plus 1 fois / minute par serveur), et accueil royal quand tu te connectes.
 - Changer le mot de passe du fondateur : `node serveur/outils/hash-fondateur.js "NouveauMotDePasse"`, puis colle `salt` et `hash` dans `FOUNDER` (server.js) et redémarre le serveur.
+
+
+## Phase 12.1 — Porte de bruit (v0.13.1)
+Problème : on entendait encore les bruits de fond (clavier, ventilo, télé…) dans le vocal.
+- Nouvelle **porte de bruit** côté client (`src/lib/noiseGate.ts`) : le micro est coupé quand tu ne parles pas, et s'ouvre en ~8 ms quand tu parles (délai de 30 ms pour ne pas manger le début des mots, maintien 350 ms pour ne pas couper les fins de mots, filtre anti-grondements < 90 Hz).
+- Réglages dans **Profil → Audio / Vidéo** : case « Porte de bruit », curseur de sensibilité (−70 à −20 dB) et bouton **Tester le micro** (barre de niveau + trait blanc du seuil). Réglage pris en compte en direct, même pendant un vocal.
+- Le **contrôle automatique du gain** est désormais désactivé par défaut (il remontait le bruit de fond quand tu te taisais).
+- Electron : `backgroundThrottling: false` pour que la porte reste fluide même fenêtre réduite.
+- Aucun changement serveur.
+
+
+## Phase 13 — La grosse mise à jour (v0.14.0)
+Tout ce qui figurait dans la liste d'idées, sauf ce qui est impossible ici (voir « Limites »).
+- **Vocal** : volume par personne (clic droit sur un participant), **push-to-talk** (touche au choix, seulement quand MonApp a le focus), **clips** : enregistrement des 30–60 dernières secondes d'un partage d'écran (`src/lib/recorder.ts`), **ne pas déranger automatique** quand un jeu est détecté (Electron), **overlay en jeu** (fenêtre transparente toujours au-dessus, `electron/overlay.html`), raccourcis globaux Ctrl+Maj+M / D / K.
+- **Messages** : fils de discussion (`ThreadPanel`), sondages, messages programmés, rappels, messages vocaux avec forme d'onde, aperçus de liens, brouillons, traduction, messages éphémères par salon, commandes slash, mini-jeux dans le chat.
+- **Engagement** : boutique du jour, objets de saison, **effets de profil** (calque `.pfx`, 36 effets), cadeaux, échanges, XP / niveaux avec rôles par palier, **classements** (`/classement`), thèmes (Nuit, Graphite, Contraste élevé).
+- **Hébergement** : `serveur/extras.js` (sauvegardes auto + `outils/restaurer.js`, page `/status`, quota de fichiers, anti-spam, redémarrage auto via les `.bat`), onglet « Hébergement » du panneau fondateur.
+- **Confort** : **Ctrl+K** (aller à un salon / un ami, Maj+Entrée = chercher dans les messages), **Alt+↑/↓** (salon précédent/suivant), **comptes multiples** (menu du profil : « Passer sur… », « Ajouter un compte »), webhooks pour les bots.
+- **Limites assumées** : pas de paiement par carte (Stripe), pas de chiffrement de bout en bout, pas de SFU pour les gros appels, pas de suppression de bruit par IA, pas de thème clair ni de traduction complète de l'interface, pas de mise à jour automatique du serveur. Le push-to-talk ne marche que fenêtre au premier plan ; l'overlay ne s'affiche pas sur un jeu en plein écran « exclusif ». Traduction (MyMemory) et aperçus de liens ont besoin d'internet côté serveur.
+- Le code Electron/overlay/clips/messages vocaux n'a pu être vérifié que par syntaxe et typage ici (pas d'exécution réelle) : à tester sur ton PC.

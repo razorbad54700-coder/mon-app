@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<style>
+  html, body { margin: 0; background: transparent; overflow: hidden; font: 600 14px "Segoe UI", system-ui, sans-serif; color: #fff; user-select: none; }
+  #l { display: flex; flex-direction: column; gap: 6px; padding: 4px; }
+  .r { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; padding: 4px 12px 4px 4px; border-radius: 999px; background: rgba(7, 9, 16, .72); opacity: .7; transition: opacity .12s; }
+  .r.s { opacity: 1; }
+  .a { width: 30px; height: 30px; border-radius: 50%; background: #2a3550 center / cover; display: grid; place-items: center; font-size: 13px; box-shadow: 0 0 0 2px transparent; transition: box-shadow .12s; }
+  .r.s .a { box-shadow: 0 0 0 2px #23d56b, 0 0 10px #23d56b99; }
+  .n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px; text-shadow: 0 1px 3px #000; }
+</style></head>
+<body><div id="l"></div>
+<script>
+  const l = document.getElementById('l')
+  window.ov.onData((list) => {
+    l.textContent = ''
+    for (const p of list) {
+      const r = document.createElement('div'); r.className = 'r' + (p.speaking ? ' s' : '')
+      const a = document.createElement('div'); a.className = 'a'
+      if (p.avatar) a.style.backgroundImage = 'url("' + p.avatar.replace(/"/g, '%22') + '")'; else a.textContent = (p.name[0] || '?').toUpperCase()
+      const n = document.createElement('div'); n.className = 'n'; n.textContent = p.name
+      r.append(a, n); l.append(r)
+    }
+  })
+</script></body></html>

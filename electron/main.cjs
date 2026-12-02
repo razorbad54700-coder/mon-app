@@ -1,5 +1,8 @@
-const { app, BrowserWindow, shell, session, desktopCapturer, ipcMain } = require('electron')
+const { app, BrowserWindow, shell, session, desktopCapturer, ipcMain, globalShortcut, screen } = require('electron')
 const path = require('path')
+
+let mainWin = null
+let overlayWin = null
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -9,7 +12,7 @@ function createWindow() {
     minHeight: 560,
     backgroundColor: '#0b0f19',
     autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, preload: path.join(__dirname, 'preload.cjs') },
+    webPreferences: { contextIsolation: true, backgroundThrottling: false, preload: path.join(__dirname, 'preload.cjs') },
   })
 
   // Les liens externes s'ouvrent dans le navigateur
@@ -18,8 +21,71 @@ function createWindow() {
     return { action: 'deny' }
   })
 
+  mainWin = win
+  win.on('closed', () => {
+    mainWin = null
+    if (overlayWin && !overlayWin.isDestroyed()) overlayWin.close()
+  })
   win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'))
 }
+
+// ---------- Overlay en jeu : petite fenêtre transparente, toujours au-dessus, sur laquelle on ne peut pas cliquer ----------
+// (marche avec les jeux en « plein écran fenêtré » ; le plein écran exclusif cache toute fenêtre par-dessus)
+const OV_W = 280
+const OV_H = 380
+function placeOverlay(corner) {
+  if (!overlayWin || overlayWin.isDestroyed()) return
+  const wa = screen.getPrimaryDisplay().workArea
+  const m = 12
+  const x = corner === 'tl' || corner === 'bl' ? wa.x + m : wa.x + wa.width - OV_W - m
+  const y = corner === 'tl' || corner === 'tr' ? wa.y + m : wa.y + wa.height - OV_H - m
+  overlayWin.setBounds({ x, y, width: OV_W, height: OV_H })
+}
+function ensureOverlay() {
+  if (overlayWin && !overlayWin.isDestroyed()) return overlayWin
+  overlayWin = new BrowserWindow({
+    width: OV_W, height: OV_H, transparent: true, frame: false, resizable: false, focusable: false, skipTaskbar: true,
+    alwaysOnTop: true, hasShadow: false, show: false, backgroundColor: '#00000000',
+    webPreferences: { contextIsolation: true, preload: path.join(__dirname, 'overlay-preload.cjs') },
+  })
+  overlayWin.setAlwaysOnTop(true, 'screen-saver')
+  overlayWin.setIgnoreMouseEvents(true)
+  overlayWin.loadFile(path.join(__dirname, 'overlay.html'))
+  overlayWin.on('closed', () => { overlayWin = null })
+  return overlayWin
+}
+ipcMain.on('overlay:update', (_e, payload) => {
+  try {
+    const list = payload && Array.isArray(payload.list) ? payload.list.slice(0, 12).map((x) => ({ name: String(x.name || '?').slice(0, 40), avatar: typeof x.avatar === 'string' && /^https?:/.test(x.avatar) ? x.avatar : null, speaking: Boolean(x.speaking) })) : []
+    if (!list.length) {
+      if (overlayWin && !overlayWin.isDestroyed()) overlayWin.hide()
+      return
+    }
+    const w = ensureOverlay()
+    placeOverlay(['tl', 'tr', 'bl', 'br'].includes(payload.corner) ? payload.corner : 'tr')
+    const send = () => w.webContents.send('overlay:data', list)
+    if (w.webContents.isLoading()) w.webContents.once('did-finish-load', send)
+    else send()
+    if (!w.isVisible()) w.showInactive()
+  } catch (e) {
+    console.error('overlay:', e)
+  }
+})
+
+// ---------- Raccourcis clavier globaux (marchent même quand MonApp est en arrière-plan, dans un jeu par exemple) ----------
+function registerShortcuts() {
+  const map = { 'CommandOrControl+Shift+M': 'mute', 'CommandOrControl+Shift+D': 'deafen', 'CommandOrControl+Shift+K': 'clip' }
+  for (const [acc, name] of Object.entries(map)) {
+    try {
+      globalShortcut.register(acc, () => {
+        if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('shortcut', name)
+      })
+    } catch (e) {
+      console.error('raccourci', acc, e)
+    }
+  }
+}
+app.on('will-quit', () => globalShortcut.unregisterAll())
 
 let chosenSource = null
 ipcMain.handle('screen:sources', async () => {
@@ -77,6 +143,7 @@ app.whenReady().then(() => {
   })
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'media' || permission === 'display-capture')
   createWindow()
+  registerShortcuts()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })

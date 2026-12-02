@@ -20,8 +20,11 @@ import { canShareScreen, joinVoice, leaveVoice, setStreamName, startScreen, stop
 import { STATUSES, fxClass, gradientCss, statusLabel, styleOf } from '../lib/nameStyle'
 import Icon from '../components/Icon'
 import FounderArrival from '../components/FounderArrival'
+import DesktopBridge from '../components/DesktopBridge'
 import { GearButton, HeadsetIcon, MicIcon } from '../components/AnimIcons'
 import SignalBars from '../components/SignalBars'
+import QuickSwitcher from '../components/QuickSwitcher'
+import { addAccount, listAccounts, switchTo } from '../lib/accounts'
 
 type View = 'channels' | 'main' | 'members'
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : 'Erreur')
@@ -72,6 +75,7 @@ export default function Home() {
   const [pickerOpen, setPickerOpen] = useState(false)
   const [invite, setInvite] = useState<{ id: string; from: api.User; serverName: string; channelName: string; founder: boolean } | null>(null)
   const [newPrivate, setNewPrivate] = useState(false)
+  const [quick, setQuick] = useState(false)
 
   const server = selId === '__home' ? null : servers.find((s) => s.id === selId) ?? servers[0] ?? null
 
@@ -111,6 +115,24 @@ export default function Home() {
       const f = await api.getFriends()
       setPending(f.incoming.length)
     } catch { /* hors ligne : on réessaiera */ }
+  }, [])
+  // Raccourcis clavier : Ctrl+K (aller à…), Alt+↑/↓ (salon précédent / suivant), Échap (ferme le sélecteur)
+  const nav = useRef({ server: server, channel: channel })
+  nav.current = { server, channel }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); setQuick((q) => !q); return }
+      if (e.altKey && !e.ctrlKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        const { server: sv, channel: ch } = nav.current
+        if (!sv || !ch) return
+        const list = sv.channels
+        const idx = list.findIndex((c) => c.id === ch.id)
+        const next = list[idx + (e.key === 'ArrowDown' ? 1 : -1)]
+        if (next) { e.preventDefault(); setChanId(next.id); setView('main'); setUnread((u) => ({ ...u, [next.id]: 0 })); setPings((u) => ({ ...u, [next.id]: 0 })) }
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
   }, [])
   const clearChan = (id: string) => {
     setUnread((u) => ({ ...u, [id]: 0 }))
@@ -193,6 +215,11 @@ export default function Home() {
         void latest.current.refreshServers().then(() => { setSelId(data.serverId); setChanId(data.channelId); setView('main'); void joinVoice(data.channelId, open.current.me ?? '') })
         setToast(`👑 ${data.by} t'a emmené dans son salon`)
         setTimeout(() => setToast(null), 5000)
+      } else if (type === 'reminder') {
+        playUi('invite')
+        notify('⏰ Rappel', data.text)
+        setToast(`⏰ Rappel : ${data.text}`)
+        setTimeout(() => setToast(null), 12000)
       } else if (type === 'notice') {
         setToast(data.text)
         setTimeout(() => setToast(null), 6000)
@@ -240,6 +267,9 @@ export default function Home() {
 
   // Jeu en cours : détecté automatiquement dans l'appli PC (Windows), ou choisi à la main
   const actRef = useRef<string | null>(null)
+  const prevStatus = useRef<api.Status | null>(null) // statut d'avant le « Ne pas déranger » automatique
+  const updateRef = useRef(update)
+  updateRef.current = update
   useEffect(() => {
     const d = (window as unknown as { monappDesktop?: { detectGame?: () => Promise<string | null> } }).monappDesktop
     if (!d?.detectGame) return
@@ -250,6 +280,10 @@ export default function Home() {
         if (stop || g === actRef.current) return
         actRef.current = g
         await api.setActivity(g, true)
+        if (getPrefs().autoDnd) {
+          if (g && open.current.status !== 'dnd') { prevStatus.current = open.current.status as api.Status; await updateRef.current({ status: 'dnd' }) }
+          else if (!g && prevStatus.current) { const back = prevStatus.current; prevStatus.current = null; await updateRef.current({ status: back }) }
+        }
       } catch { /* ignoré */ }
     }
     void run()
@@ -459,6 +493,7 @@ export default function Home() {
               </button>
               <button className="dm-item" onClick={() => setModal(true)}><Icon name="plus" size={22} /> Créer / rejoindre un serveur</button>
               <Link to="/boutique"><button className="dm-item" style={{ width: '100%' }}><Icon name="coin" size={22} /> Boutique</button></Link>
+              <Link to="/classement"><button className="dm-item" style={{ width: '100%' }}><span style={{ width: 22, textAlign: 'center' }}>🏆</span> Classements</button></Link>
               <div className="section-title"><span>Messages privés</span></div>
               {dms.length === 0 && <div className="muted panel-desc">Clique sur un ami (ou un membre d&apos;un serveur) pour lui écrire.</div>}
               {dms.map((d) => (
@@ -520,8 +555,13 @@ export default function Home() {
               <button onClick={() => void pickGame()}><Icon name="gamepad" size={16} /> {profile.activity?.name ? `Joue à ${profile.activity.name} (changer)` : 'Définir mon jeu en cours'}</button>
               <Link to="/profile"><button><Icon name="gear" size={16} /> Mon profil</button></Link>
               <Link to="/boutique"><button><Icon name="coin" size={16} /> Boutique</button></Link>
+              <Link to="/classement"><button>🏆 Classements</button></Link>
               {profile.founder && <Link to="/admin"><button className="gold">👑 Panneau fondateur</button></Link>}
               <div className="sep" />
+              {listAccounts().filter((a) => a.username !== profile.username || a.server !== api.getServerAddress()).map((a) => (
+                <button key={a.server + a.username} onClick={() => switchTo(a)} title={a.server}>🔁 Passer sur {a.username}</button>
+              ))}
+              <button onClick={() => { if (confirm('Ajouter un autre compte ? Ta session actuelle reste enregistrée.')) addAccount() }}>➕ Ajouter un compte</button>
               <button onClick={() => void logout()}><Icon name="logout" size={16} /> Déconnexion</button>
             </div>
           )}
@@ -530,6 +570,7 @@ export default function Home() {
 
       {/* Zone principale */}
       <main className="chat">
+        <DesktopBridge members={members} />
         {arrival && <FounderArrival key={arrival.k} server={arrival.server} who={arrival.who} welcome={arrival.welcome} onDone={() => setArrival(null)} />}
         {toast && <div className="toast" onClick={() => setToast(null)}>{toast}</div>}
         {!api.isHosted && upd?.enabled && upd.version && api.isNewer(upd.version, api.APP_VERSION) && !updHidden && (
@@ -564,6 +605,7 @@ export default function Home() {
             <div className="row" style={{ marginTop: 12 }}>
               <button onClick={() => setModal(true)}>Créer / rejoindre un serveur</button>
               <Link to="/boutique"><button className="ghost">Boutique</button></Link>
+              <Link to="/classement"><button className="ghost">Classements</button></Link>
               <Link to="/profile"><button className="ghost">Mon profil</button></Link>
             </div>
           </div>
@@ -627,6 +669,15 @@ export default function Home() {
           <button className="small" onClick={() => void answerInvite(true)}>Rejoindre</button>
           <button className="small ghost" onClick={() => void answerInvite(false)}>Refuser</button>
         </div>
+      )}
+      {quick && (
+        <QuickSwitcher
+          servers={servers} dms={dms} currentServerId={server?.id ?? null}
+          onServer={(id) => { setSelId(id); setChanId(null); setView('channels'); setOpenMember(null) }}
+          onChannel={(sid, cid) => { setSelId(sid); setChanId(cid); setView('main'); setOpenMember(null); setUnread((u) => ({ ...u, [cid]: 0 })); setPings((u) => ({ ...u, [cid]: 0 })) }}
+          onDm={(id) => { setSelId('__home'); setDmId(id); setView('main'); setOpenMember(null); void api.markDmRead(id).then(refreshDms) }}
+          onClose={() => setQuick(false)}
+        />
       )}
       {modal && (
         <ServerModal

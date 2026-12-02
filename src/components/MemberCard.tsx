@@ -52,13 +52,15 @@ export default function MemberCard({
 
   return (
     <div className="overlay" onClick={onClose}>
-      <div className="card profile-card" onClick={(e) => e.stopPropagation()} style={{ background: prof?.card_colors?.length ? gradientCss(prof.card_colors, prof.card_angle ?? 135) : undefined, boxShadow: prof?.profile_accent ? `0 0 0 2px ${prof.profile_accent}` : undefined }}>
+      <div className="card profile-card" onClick={(e) => e.stopPropagation()} style={{ background: prof?.card_colors?.length ? gradientCss(prof.card_colors, prof.card_angle ?? 135) : undefined, boxShadow: prof?.profile_accent ? `0 0 0 2px ${prof.profile_accent}` : undefined, position: 'relative' }}>
+        {u.profile_fx && <div className={'pfx ' + u.profile_fx} aria-hidden="true" />}
         <div className={'banner-img ' + (prof?.banner_fx ?? '')} style={{ background: prof?.banner_url ? `center/cover url(${prof.banner_url})` : prof?.banner_colors?.length ? gradientCss(prof.banner_colors, prof.banner_angle ?? 135) : u.banner_color || 'linear-gradient(90deg, var(--accent), #00e5ff55)' }} />
         <div className="row" style={{ marginTop: -34, padding: '0 6px' }}>
           <Avatar url={u.avatar_url} name={u.username} status={u.status} size={72} frame={u.frame} />
           <div style={{ minWidth: 0 }}>
             <div className={'ellipsis ' + (fxClass(u.name_fx) ?? '')} style={{ fontSize: 20, ...styleOf(u) }}>{api.displayName(member)}{member.isOwner && ' 👑'}</div>
             <div className="muted">{member.nick ? `${u.username} · ` : ''}{u.pronouns}{u.pronouns && ' · '}{statusLabel(u.status)}</div>
+            {member.level !== undefined && <div className="lvl-pill" title={`${member.xp ?? 0} XP sur ce serveur`}>Niv. {member.level}</div>}
           </div>
         </div>
         {u.title && <div className="title-tag" data-r={u.title_rarity ?? undefined}>{u.title}</div>}

@@ -24,6 +24,7 @@ export type User = {
   name_angle?: number
   name_anim?: boolean
   name_deco?: NameDeco
+  profile_fx?: string | null
 }
 export type NameDeco = { italic?: boolean; underline?: boolean; strike?: boolean; caps?: boolean; lightweight?: boolean; spacing?: number; size?: number }
 export type ProfileLink = { label: string; url: string }
@@ -71,8 +72,8 @@ export type PermKey = (typeof PERM_LIST)[number]['key']
 export type Perms = Partial<Record<PermKey, boolean>>
 
 export type Role = { id: string; name: string; color: string; hoist: boolean; permissions: Perms; rank: number }
-export type Member = User & { roles: string[]; nick: string | null; joined: number; isOwner: boolean; timeoutUntil?: number | null }
-export type Channel = { id: string; name: string; type: 'text' | 'voice'; topic: string; slowmode: number; readonly: boolean; category?: string; nsfw?: boolean; userLimit?: number; roles?: string[]; private?: boolean; allowed?: string[]; status?: string }
+export type Member = User & { roles: string[]; nick: string | null; joined: number; isOwner: boolean; timeoutUntil?: number | null; xp?: number; level?: number }
+export type Channel = { id: string; name: string; type: 'text' | 'voice'; topic: string; slowmode: number; readonly: boolean; category?: string; nsfw?: boolean; userLimit?: number; roles?: string[]; private?: boolean; allowed?: string[]; status?: string; ttlHours?: number }
 export type Community = { enabled: boolean; rules: string; welcome: string; requireAccept: boolean; public: boolean }
 export type Sound = { id: string; name: string; emoji: string; url: string }
 export type VoiceParticipant = {
@@ -188,7 +189,7 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(method: string, path: string, body?: unknown, auth = true): Promise<T> {
+export async function call<T>(method: string, path: string, body?: unknown, auth = true): Promise<T> {
   if (!base) throw new NetworkError("Aucune adresse de serveur n'est configurée.")
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   const token = getToken()
@@ -362,13 +363,21 @@ export type Message = {
   edited?: number | null
   pinned?: boolean
   mentions?: string[]
+  thread?: string | null
+  thread_count?: number
+  poll?: Poll
+  audio_url?: string | null
+  wave?: string
+  dur?: number
+  game?: MiniGame
+  bot?: boolean
   reply?: { id: string; gone?: boolean; author_id?: string; author_name?: string; text?: string } | null
   created: number
   reactions: Record<string, string[]>
 }
 export const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🔥', '🎉', '👀']
 
-export const fixMessage = (m: Message): Message => ({ ...m, author: fixUser(m.author), image_url: absUrl(m.image_url), clip_url: absUrl(m.clip_url) })
+export const fixMessage = (m: Message): Message => ({ ...m, author: fixUser(m.author), image_url: absUrl(m.image_url), clip_url: absUrl(m.clip_url), audio_url: absUrl(m.audio_url ?? null) })
 
 // Les conversations privées ont un id qui commence par « dm » (les salons sont des UUID hexadécimaux)
 const CB = (id: string) => (id.startsWith('dm') ? `/dms/${id}` : `/channels/${id}`)
@@ -383,6 +392,11 @@ export async function listMessages(channelId: string, before?: string) {
 export async function sendMessage(channelId: string, content: string, image: string | null, gif?: string | null, reply?: string | null) {
   const r = await call<{ message: Message }>('POST', `${CB(channelId)}/messages`, { content, image, gif: gif || undefined, reply: reply || undefined })
   return fixMessage(r.message)
+}
+// Version « v0.14 » : fils de discussion + commandes / (qui peuvent répondre par une simple notice, sans message)
+export async function sendMessageEx(channelId: string, content: string, image: string | null, gif?: string | null, reply?: string | null, thread?: string | null) {
+  const r = await call<{ message: Message | null; notice?: string }>('POST', `${CB(channelId)}/messages`, { content, image, gif: gif || undefined, reply: reply || undefined, thread: thread || undefined })
+  return { message: r.message ? fixMessage(r.message) : null, notice: r.notice }
 }
 export const deleteMessage = (channelId: string, messageId: string) =>
   call('DELETE', `${CB(channelId)}/messages/${messageId}`)
@@ -431,13 +445,13 @@ export const sendSignal = (to: string, data: unknown) => call('POST', '/voice/si
 
 // ---------- Économie ----------
 export type Rarity = 'common' | 'rare' | 'epic' | 'legendary' | 'mythic'
-export type ShopSlot = 'frame' | 'banner_fx' | 'name_fx' | 'title'
+export type ShopSlot = 'frame' | 'banner_fx' | 'name_fx' | 'title' | 'profile_fx'
 export type ShopItem = {
   id: string; slot: ShopSlot; name: string; emoji: string; price: number
-  value?: string | null; exclusive?: boolean; rarity?: Rarity; fam?: string | null; famLabel?: string | null; pal?: string | null
+  value?: string | null; exclusive?: boolean; rarity?: Rarity; fam?: string | null; famLabel?: string | null; pal?: string | null; season?: string | null
 }
 export type Palette = { key: string; name: string; c1: string; c2: string; c3: string }
-export type ShopCatalog = { items: ShopItem[]; palettes: Palette[]; families: Record<'name_fx' | 'frame' | 'banner_fx', { key: string; label: string }[]> }
+export type ShopCatalog = { items: ShopItem[]; palettes: Palette[]; families: Record<'name_fx' | 'frame' | 'banner_fx' | 'profile_fx', { key: string; label: string }[]>; seasons?: { key: string; label: string; emoji: string }[] }
 export type Quest = { id: string; label: string; goal: number; reward: number; progress: number; claimed: boolean }
 export type BadgeInfo = { id: string; name: string; emoji: string; desc: string; bonus: number; earned: boolean }
 export type Economy = {
@@ -624,3 +638,87 @@ export type StreamReport = { id: string; by: string; byName: string; target: str
 export const adminReports = async () => (await call<{ reports: StreamReport[] }>('GET', '/admin/reports')).reports
 export const adminDeleteReport = (id: string) => call<{ ok: boolean }>('POST', `/admin/reports/${id}/delete`)
 export const adminBoostServer = (id: string, count: number) => call<{ level: number; count: number }>('POST', `/admin/servers/${id}/boost`, { count })
+
+
+// =====================================================================
+// Phase 13 (v0.14) : fils, sondages, jeux, vocaux, rappels, boutique du jour, cadeaux, échanges, classements…
+// =====================================================================
+export type Poll = { question: string; multi: boolean; closes: number | null; options: { text: string; voters: string[] }[] }
+export type MiniGame =
+  | { type: 'ttt'; players: string[]; board: string; turn: number; status: 'play' | 'done'; winner: string | null }
+  | { type: 'pfc'; players: string[]; status: 'play' | 'done'; winner: string | null; played: string[]; moves?: Record<string, string> }
+  | { type: 'quiz'; q: string; options: string[]; status: 'play' | 'done'; winner: string | null; tried: string[]; answer?: number; reward: number }
+
+export const createPoll = async (channelId: string, question: string, options: string[], multi: boolean, hours: number) =>
+  fixMessage((await call<{ message: Message }>('POST', `/channels/${channelId}/polls`, { question, options, multi, hours })).message)
+export const votePoll = async (channelId: string, messageId: string, options: number[]) =>
+  fixMessage((await call<{ message: Message }>('POST', `/channels/${channelId}/messages/${messageId}/vote`, { options })).message)
+export const getThread = async (channelId: string, rootId: string) => {
+  const r = await call<{ root: Message; messages: Message[] }>('GET', `/channels/${channelId}/threads/${rootId}`)
+  return { root: fixMessage(r.root), messages: r.messages.map(fixMessage) }
+}
+export const playGame = async (channelId: string, messageId: string, move: number | string) =>
+  fixMessage((await call<{ message: Message }>('POST', `/channels/${channelId}/messages/${messageId}/game`, { move })).message)
+
+export async function sendVoiceNote(channelId: string, blob: Blob, wave: string, dur: number, thread?: string | null) {
+  const type = blob.type.split(';')[0] || 'audio/webm'
+  let res: Response
+  try {
+    res = await fetch(`${getServerAddress()}/api/channels/${channelId}/voice-notes?wave=${wave}&dur=${Math.round(dur)}${thread ? `&thread=${thread}` : ''}`, {
+      method: 'POST', headers: { 'Content-Type': type, Authorization: 'Bearer ' + getToken() }, body: blob,
+    })
+  } catch { throw new NetworkError("Impossible d'envoyer le message vocal : serveur injoignable.") }
+  const data = (await res.json().catch(() => ({}))) as { error?: string; message?: Message }
+  if (!res.ok || !data.message) throw new ApiError(res.status, data.error ?? 'Erreur ' + res.status)
+  return fixMessage(data.message)
+}
+
+export type Reminder = { id: string; at: number; text: string; channelId: string | null; serverId: string | null; messageId: string | null }
+export const listReminders = async () => (await call<{ reminders: Reminder[] }>('GET', '/reminders')).reminders
+export const addReminder = (body: { text: string; in?: number; at?: number; channelId?: string; serverId?: string; messageId?: string }) => call<{ reminder: Reminder }>('POST', '/reminders', body)
+export const deleteReminder = (id: string) => call('DELETE', `/reminders/${id}`)
+export type Scheduled = { id: string; channelId: string; serverId: string; content: string; at: number }
+export const listScheduled = async () => (await call<{ scheduled: Scheduled[] }>('GET', '/scheduled')).scheduled
+export const addScheduled = (channelId: string, content: string, at: number) => call<{ scheduled: Scheduled }>('POST', '/scheduled', { channelId, content, at })
+export const deleteScheduled = (id: string) => call('DELETE', `/scheduled/${id}`)
+
+export type LinkPreview = { title: string; description: string; site: string; url: string; image_url: string | null }
+const previewCache = new Map<string, Promise<LinkPreview | null>>()
+export function getPreview(url: string): Promise<LinkPreview | null> {
+  let p = previewCache.get(url)
+  if (!p) {
+    p = call<{ preview: LinkPreview }>('GET', `/preview?url=${encodeURIComponent(url)}`)
+      .then((r) => ({ ...r.preview, image_url: r.preview.image_url ? `${getServerAddress()}${r.preview.image_url}&token=${encodeURIComponent(getToken() ?? '')}` : null }))
+      .catch(() => null)
+    previewCache.set(url, p)
+  }
+  return p
+}
+export const translateText = async (text: string, to = 'fr') => (await call<{ text: string }>('GET', `/translate?text=${encodeURIComponent(text)}&to=${to}`)).text
+
+export type LeaderRow = { rank: number; value: number; level?: number; user: Pick<User, 'id' | 'username' | 'avatar_url' | 'frame' | 'name_fx' | 'name_colors' | 'name_angle' | 'name_anim' | 'name_color' | 'name_font' | 'name_effect' | 'title' | 'title_rarity'> }
+export const getLeaderboard = async (kind: string, serverId?: string) => {
+  const r = await call<{ top: LeaderRow[]; me: { rank: number; value: number } | null }>('GET', `/leaderboard?kind=${kind}${serverId ? `&server=${serverId}` : ''}`)
+  return { me: r.me, top: r.top.map((x) => ({ ...x, user: fixUser(x.user) })) }
+}
+export type DailyShop = { day: string; endsAt: number; items: { id: string; orig: number; price: number; off: number }[]; seasons: { key: string; label: string; emoji: string; active: boolean; start: number; end: number }[] }
+export const getDailyShop = () => call<DailyShop>('GET', '/shop/daily')
+export const giftItem = (to: string, itemId: string) => call<{ economy: unknown }>('POST', '/shop/gift', { to, itemId })
+export type Trade = { id: string; from: string; from_name: string; to: string; to_name: string; give: string; want: string; status: string; created: number; expires: number }
+export const listTrades = async () => (await call<{ trades: Trade[] }>('GET', '/trades')).trades
+export const proposeTrade = (to: string, give: string, want: string) => call<{ trade: Trade }>('POST', '/trades', { to, give, want })
+export const answerTrade = (id: string, action: 'accept' | 'decline' | 'cancel') => call<{ trade: Trade }>('POST', `/trades/${id}/${action}`)
+export type Levels = { enabled: boolean; me: { xp: number; level: number; from: number; next: number }; levelRoles: { level: number; roleId: string }[] }
+export const getLevels = (serverId: string) => call<Levels>('GET', `/servers/${serverId}/levels`)
+export const saveLevels = (serverId: string, patch: { enabled?: boolean; levelRoles?: { level: number; roleId: string }[] }) => call<{ enabled: boolean; levelRoles: { level: number; roleId: string }[] }>('PATCH', `/servers/${serverId}/levels`, patch)
+export type Webhook = { id: string; name: string; channelId: string; url: string }
+export const listWebhooks = async (serverId: string) => (await call<{ webhooks: Webhook[] }>('GET', `/servers/${serverId}/webhooks`)).webhooks
+export const createWebhook = async (serverId: string, channelId: string, name: string) => (await call<{ webhook: Webhook }>('POST', `/servers/${serverId}/webhooks`, { channelId, name })).webhook
+export const deleteWebhook = (serverId: string, id: string) => call('DELETE', `/servers/${serverId}/webhooks/${id}`)
+export const setChannelTtl = (channelId: string, hours: number) => call('PUT', `/channels/${channelId}/ttl`, { hours })
+export type BackupInfo = { backups: { file: string; bytes: number }[]; last: { at: number; reason: string } | null; everyHours: number }
+export const adminBackups = () => call<BackupInfo>('GET', '/admin/backups')
+export const adminBackupNow = () => call<{ backups: { file: string; bytes: number }[] }>('POST', '/admin/backup')
+export const adminRestart = () => call('POST', '/admin/restart')
+export const adminStatus = () => call<{ online: number; users: number; servers: number; inVoice: number; filesMo: number; quotaMo: number; uptime: number; version: string }>('GET', '/admin/status')
+export const serverStatusUrl = () => `${getServerAddress()}/status`

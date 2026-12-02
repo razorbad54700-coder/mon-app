@@ -115,3 +115,30 @@ PHASE 12 : BOUTIQUE GÉANTE, MODE DIEU, MESURE DE LATENCE
 - Après la mise à jour, redémarre le serveur ET reconstruis les applis (PC et Android) : les anciennes applis
   verront seulement les anciens objets.
 - Panneau fondateur : bouton « Tout donner » (pièces illimitées + tout le catalogue + tous les badges).
+
+
+Phase 12.1 (v0.13.1) : uniquement le client change (porte de bruit dans le vocal). Le serveur n'a PAS besoin d'être mis à jour.
+
+=====================================================================
+PHASE 13 : LA GROSSE MISE A JOUR (v0.14.0)
+=====================================================================
+IMPORTANT : GitHub ne fabrique PAS le serveur. Il faut copier à la main, sur le PC qui héberge, ces fichiers dans
+le dossier « serveur » (en remplaçant les anciens) puis relancer le serveur :
+   server.js   extras.js (NOUVEAU)   boutique.js   lancer-serveur.bat   lancer-serveur-avec-tunnel.bat
+   outils/restaurer.js (NOUVEAU)
+extras.js doit être à côté de server.js (le serveur ne démarre pas sans lui).
+Les « .bat » relancent maintenant le serveur tout seul s'il plante ou si tu cliques « Redémarrer » dans le panneau fondateur.
+
+Ce que le serveur sait faire en plus :
+- Fils de discussion, sondages, messages vocaux, messages éphémères (par salon), messages programmés, rappels,
+  aperçus de liens, traduction, commandes slash (/aide pour la liste).
+- Boutique du jour (-30 % / -50 %), objets de saison, effets de profil, cadeaux, échanges entre amis.
+- XP / niveaux par serveur (avec rôles offerts à certains niveaux), classements, mini-jeux (morpion, pierre-feuille-ciseaux, quiz).
+- Webhooks : onglet « Niveaux & bots » des réglages du serveur. Envoi : POST JSON {"content":"Bonjour"} vers l'adresse du webhook.
+- Sauvegardes automatiques (dossier data/sauvegardes) : toutes les 6 h, 40 gardées. Réglable dans config.json :
+     "sauvegardeHeures": 6,  "sauvegardesGardees": 40,  "quotaMo": 2048  (quota de fichiers envoyés, en Mo)
+  Restaurer : ferme le serveur puis « node outils/restaurer.js auto-data-AAAA-MM-JJ_HHhMM.json.gz » (nom exact du fichier
+  dans data/sauvegardes ; fais-le aussi pour le fichier auto-messages-… si besoin). L'ancien fichier est gardé en .avant-restauration.
+- Page d'état publique : http://ADRESSE:PORT/status (qui est en ligne, version, dernière sauvegarde).
+- Anti-spam : environ 6 messages par 5 secondes et par personne (réglable par serveur).
+- Les anciens clients continuent de fonctionner avec le nouveau serveur, mais ne verront pas les nouveautés : reconstruis les applis (PC et Android).

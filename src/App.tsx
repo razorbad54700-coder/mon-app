@@ -6,6 +6,7 @@ import Home from './pages/Home'
 import ProfilePage from './pages/ProfilePage'
 import AdminPage from './pages/AdminPage'
 import ShopPage from './pages/ShopPage'
+import LeaderboardPage from './pages/LeaderboardPage'
 
 export default function App() {
   const { phase, retry, logout } = useAuth()
@@ -40,6 +41,7 @@ export default function App() {
       <Route path="/" element={<Home />} />
       <Route path="/profile" element={<ProfilePage />} />
       <Route path="/boutique" element={<ShopPage />} />
+      <Route path="/classement" element={<LeaderboardPage />} />
       <Route path="/admin" element={<AdminPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

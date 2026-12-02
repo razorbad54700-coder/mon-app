@@ -184,6 +184,7 @@ const fullProfile = (u, self) => ({
   banner_url: u.banner ? `/api/banner/${u.id}?v=${u.bannerV || 0}` : null,
   created: u.created,
   banner_fx: u.equipped?.banner_fx || null,
+  profile_fx: u.equipped?.profile_fx || null,
   card_colors: u.card_colors || [],
   card_angle: u.card_angle ?? 135,
   banner_colors: u.banner_colors || [],
@@ -560,7 +561,7 @@ function serverView(s, user) {
 function memberView(s, id, viewerId) {
   const u = db.users[id]
   const m = s.members[id]
-  return { ...pub(u, id === viewerId), roles: m.roles, nick: m.nick, joined: m.joined, isOwner: s.owner === id, timeoutUntil: timeoutLeft(s, id) ? s.mod.timeouts[id] : null }
+  return { ...pub(u, id === viewerId), roles: m.roles, nick: m.nick, joined: m.joined, xp: m.xp || 0, level: EX ? EX.levelOf(m.xp) : 0, isOwner: s.owner === id, timeoutUntil: timeoutLeft(s, id) ? s.mod.timeouts[id] : null }
 }
 
 // ---------- Temps réel (Server-Sent Events) ----------
@@ -617,6 +618,7 @@ const removeFile = (folder, file) => {
   if (file) fs.unlink(path.join(folder, file), () => {})
 }
 function saveImage(value) {
+  if (EX) EX.checkQuota(900 * 1024)
   const { mime, buf } = dataUrl(value, ['image/png', 'image/jpeg', 'image/webp'], 900 * 1024, 'Image')
   const file = `${uid()}.${MIME_EXT[mime]}`
   fs.writeFileSync(path.join(IMG_DIR, file), buf)
@@ -643,7 +645,9 @@ function msgView(m, s) {
     : { id: m.author, username: 'Ancien membre', avatar_url: null, name_color: '#9a9cb5', name_font: 'sans', name_effect: 'none', frame: null, name_fx: null, title: null, name_colors: [], name_angle: 90, name_anim: false, name_deco: {} }
   author.nick = s.members[m.author]?.nick || null
   author.role_color = roleColor(s, m.author)
+  if (EX) EX.fixAuthor(m, author)
   return {
+    ...(EX ? EX.extraView(m) : {}),
     id: m.id, channelId: m.channelId, author, content: m.content,
     image_url: m.image ? `/api/images/${m.image}` : null,
     clip_url: m.clip ? `/api/clips/${m.clip}` : null,
@@ -666,6 +670,7 @@ function replyView(m) {
 function removeMessageFiles(m) {
   removeFile(IMG_DIR, m.image)
   removeFile(CLIP_DIR, m.clip)
+  removeFile(CLIP_DIR, m.audio)
 }
 function purgeChannel(cid) {
   delete voice[cid]
@@ -678,7 +683,7 @@ function purgeChannel(cid) {
 }
 function pushMessage(s, cid, user, content, files) {
   const list = (msgs[cid] = msgs[cid] || [])
-  const msg = { id: uid(), channelId: cid, author: user.id, content, image: files.image || null, clip: files.clip || null, gif: files.gif || null, system: Boolean(files.system), created: Date.now(), reactions: {}, reply: files.reply || null, mentions: files.mentions || [] }
+  const msg = { id: uid(), channelId: cid, author: user.id, content, image: files.image || null, clip: files.clip || null, gif: files.gif || null, system: Boolean(files.system), created: Date.now(), reactions: {}, reply: files.reply || null, mentions: files.mentions || [], thread: files.thread || undefined, ...(files.extra || {}) }
   list.push(msg)
   if (files.system) {
     /* message automatique : pas de pièces */
@@ -691,6 +696,7 @@ function pushMessage(s, cid, user, content, files) {
   saveMsgs()
   const view = msgView(msg, s)
   broadcast(s, 'message', view)
+  if (EX) EX.afterPush(s, msg, user)
   if (msg.mentions.length) {
     const targets = msg.mentions.includes('everyone') ? Object.keys(s.members) : msg.mentions
     const ch = s.channels.find((c) => c.id === cid)
@@ -807,18 +813,20 @@ if (Object.keys(SHOP_BY).length !== SHOP.length) throw new Error('Boutique : ide
 const ALL_ITEM_IDS = SHOP.map((i) => i.id)
 const COSMETICS = BOUTIQUE.cssWithEtag(SHOP)
 // Vue envoyée aux applis (sans rien de superflu)
-const shopView = (i) => ({ id: i.id, slot: i.slot, name: i.name, emoji: i.emoji, price: i.price, rarity: i.rarity, fam: i.fam || null, famLabel: i.famLabel || null, pal: i.pal || null, value: i.value || null, exclusive: Boolean(i.exclusive) })
+const shopView = (i) => ({ id: i.id, slot: i.slot, name: i.name, emoji: i.emoji, price: i.price, rarity: i.rarity, fam: i.fam || null, famLabel: i.famLabel || null, pal: i.pal || null, value: i.value || null, exclusive: Boolean(i.exclusive), season: i.season || null })
 const SHOP_META = {
-  palettes: BOUTIQUE.PALETTES.map((x) => ({ key: x[0], name: x[1], c1: x[2], c2: x[3], c3: x[4] })),
+  palettes: [...BOUTIQUE.PALETTES, ...BOUTIQUE.SEASON_PALETTES].map((x) => ({ key: x[0], name: x[1], c1: x[2], c2: x[3], c3: x[4] })),
   families: {
     name_fx: BOUTIQUE.NAME_STYLES.map((f) => ({ key: f.key, label: f.label })),
     frame: BOUTIQUE.FRAME_STYLES.map((f) => ({ key: f.key, label: f.label })),
     banner_fx: BOUTIQUE.BANNER_STYLES.map((f) => ({ key: f.key, label: f.label })),
+    profile_fx: BOUTIQUE.PROFILE_FX.map((f) => ({ key: f.key, label: f.label })),
   },
+  seasons: BOUTIQUE.SEASONS.map((x) => ({ key: x.key, label: x.label, emoji: x.emoji })),
 }
 const SHOP_PAYLOAD = JSON.stringify({ items: SHOP.map(shopView), ...SHOP_META })
 const SHOP_ETAG = '"' + crypto.createHash('sha1').update(SHOP_PAYLOAD).digest('hex').slice(0, 16) + '"'
-const SLOTS = ['frame', 'banner_fx', 'name_fx', 'title']
+const SLOTS = ['frame', 'banner_fx', 'name_fx', 'title', 'profile_fx']
 const QUESTS = [
   { id: 'msg10', stat: 'messages', goal: 10, reward: 30, label: 'Envoyer 10 messages' },
   { id: 'msg30', stat: 'messages', goal: 30, reward: 60, label: 'Envoyer 30 messages' },
@@ -1234,13 +1242,16 @@ async function route(req, res) {
   const method = req.method
   let m
 
+  // ===== Extras (page d'état, aperçus, webhooks…) =====
+  if (EX && EX.pub(req, res, p, method, url)) return
+
   // ===== Appli web (pages hors /api) =====
   if ((method === 'GET' || method === 'HEAD') && !p.startsWith('/api/') && p !== '/google' && serveWeb(req, res, p)) return
   if ((method === 'GET' || method === 'HEAD') && !p.startsWith('/api/') && p !== '/google') throw new HttpError(404, 'Page introuvable.')
 
   // ===== Public =====
   if (p === '/api/ping' && method === 'GET')
-    return send(res, 200, { ok: true, app: 'MonApp', version: 12, signupCode: Boolean(config.codeInscription), google: Boolean(config.googleClientId), web: Boolean(webReady()), publicUrl: tunnel.url })
+    return send(res, 200, { ok: true, app: 'MonApp', version: 13, signupCode: Boolean(config.codeInscription), google: Boolean(config.googleClientId), web: Boolean(webReady()), publicUrl: tunnel.url })
   if (p === '/api/update' && method === 'GET') return send(res, 200, await latestRelease())
   // Feuille de style des cosmétiques (générée par le serveur, mise en cache par ETag)
   if (p === '/api/cosmetics.css' && (method === 'GET' || method === 'HEAD')) {
@@ -1371,6 +1382,7 @@ async function route(req, res) {
 
   // ===== Connecté =====
   const { user, token } = authUser(req)
+  if (EX && (await EX.handle(req, res, p, method, url, user))) return
 
   if (p === '/api/logout' && method === 'POST') {
     delete db.sessions[token]
@@ -1420,8 +1432,9 @@ async function route(req, res) {
     if (!item) throw new HttpError(404, 'Objet introuvable.')
     if (item.exclusive && user.id !== FOUNDER_ID) throw forbidden('Cet objet ne peut pas être acheté : il est offert par le fondateur.')
     if (user.inventory.includes(item.id)) throw bad('Tu possèdes déjà cet objet.')
-    if (user.id !== FOUNDER_ID && user.coins < item.price) throw bad(`Il te manque ${item.price - user.coins} pièces.`)
-    if (user.id !== FOUNDER_ID) user.coins -= item.price
+    const price = EX ? EX.checkBuy(user, item) : item.price
+    if (user.id !== FOUNDER_ID && user.coins < price) throw bad(`Il te manque ${price - user.coins} pièces.`)
+    if (user.id !== FOUNDER_ID) user.coins -= price
     user.inventory.push(item.id)
     checkBadges(user)
     save()
@@ -2534,6 +2547,7 @@ async function route(req, res) {
     need(s, user, 'manage_soundboard')
     if (s.sounds.length >= 24) throw bad('Maximum 24 sons.')
     const b = await readBody(req, 700 * 1024)
+    if (EX) EX.checkQuota(400 * 1024)
     const { mime, buf } = dataUrl(b.data, Object.keys(SOUND_MIME), 400 * 1024, 'Son')
     const file = `${uid()}.${SOUND_MIME[mime]}`
     fs.writeFileSync(path.join(SOUND_DIR, file), buf)
@@ -2652,10 +2666,15 @@ async function route(req, res) {
       const gif = typeof b.gif === 'string' && b.gif ? b.gif : null
       if (gif && !GIF_RE.test(gif)) throw bad('GIF non valide.')
       if (!content && !b.image && !gif) throw bad('Message vide.')
+      if (EX && content.startsWith('/') && !b.image && !gif) {
+        const r = EX.command(s, user, channel, content)
+        if (r) return send(res, 201, r)
+      }
       checkCanPost(s, user, channel, b.image ? 'attach_files' : null, content, Boolean(gif))
       const image = b.image ? saveImage(String(b.image)) : null
       const reply = checkReply(cid, b.reply)
-      return send(res, 201, { message: pushMessage(s, cid, user, content, { image, gif, reply, mentions: extractMentions(s, user, content) }) })
+      const thread = EX ? EX.checkThread(cid, typeof b.thread === 'string' ? b.thread : null) : null
+      return send(res, 201, { message: pushMessage(s, cid, user, content, { image, gif, reply, thread, mentions: extractMentions(s, user, content) }) })
     }
   }
 
@@ -2667,6 +2686,7 @@ async function route(req, res) {
     checkCanPost(s, user, channel, 'attach_files')
     const type = String(req.headers['content-type'] || '').split(';')[0].trim()
     if (type !== 'video/webm') throw bad('Format de clip invalide (WebM attendu).')
+    if (EX) EX.checkQuota(30 * 1024 * 1024)
     const buf = await readRaw(req, 30 * 1024 * 1024)
     if (buf.length < 1000) throw bad('Clip vide.')
     const file = `${uid()}.webm`
@@ -2943,6 +2963,7 @@ async function route(req, res) {
     }
     list.splice(i, 1)
     removeMessageFiles(msg)
+    if (EX) EX.onDelete(s, msg)
     saveMsgs()
     broadcast(s, 'message_deleted', { channelId: m[1], id: m[2] })
     return send(res, 200, { ok: true })
@@ -2982,6 +3003,16 @@ function cleanChannelName(v) {
   if (!/^[\p{L}\p{N}\p{Extended_Pictographic}_-]+$/u.test(s)) throw bad('Nom du salon : lettres, chiffres, emojis, - et _ seulement.')
   return s
 }
+
+// ---------- Extras (v0.14) : voir extras.js ----------
+let EX = null
+EX = require('./extras.js')({
+  db, msgs, config, DATA_DIR, IMG_DIR, CLIP_DIR, SOUND_DIR, BOUTIQUE, VERSION: '0.14.0',
+  send, readBody, readRaw, HttpError, bad, forbidden, uid, freeText, name,
+  saveNow, save, saveMsgs, clients, voice, serverOfChannel, eco, earn, notify, today, SHOP, SHOP_BY, ecoView, checkBadges, FOUNDER_ID,
+  pub, serverFor, findChannelServer, channelOf, canSee, need, audit, broadcast, push, msgView, pushMessage, removeMessageFiles,
+  extractMentions, checkCanPost, requireAccepted, serverView,
+})
 
 const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*')
@@ -3083,7 +3114,7 @@ server.listen(PORT, () => {
   console.log('  MonApp — serveur démarré')
   console.log(`  Port            : ${PORT}`)
   console.log(`  Données         : ${DATA_DIR}`)
-  console.log('  Version         : Phase 12')
+  console.log('  Version         : 0.14 (Phase 13)')
   console.log(`  Code d'inscription : ${config.codeInscription || '(aucun)'}`)
   console.log(`  Adresse locale  : http://localhost:${PORT}`)
   console.log(`  Appli web       : ${webReady() ? 'oui (dossier web)' : 'non (dossier serveur/web vide)'}`)

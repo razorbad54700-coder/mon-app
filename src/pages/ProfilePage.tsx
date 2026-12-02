@@ -6,10 +6,27 @@ import Avatar from '../components/Avatar'
 import { FONTS, FONT_LABELS, gradientCss, nameStyle } from '../lib/nameStyle'
 import ColorsEditor from '../components/ColorsEditor'
 import { SCREEN_PRESETS, setPrefs, usePrefs } from '../lib/prefs'
-import { applyVolume } from '../lib/voice'
+import { applyVolume, refreshMute } from '../lib/voice'
 import { playMessageSound, playUi } from '../lib/sounds'
 import GamesTab from '../components/GamesTab'
 import AccountTab from '../components/AccountTab'
+import MicTest from '../components/MicTest'
+
+const KEY_NAMES: Record<string, string> = { Space: 'Espace', ShiftLeft: 'Maj gauche', ShiftRight: 'Maj droite', ControlLeft: 'Ctrl gauche', ControlRight: 'Ctrl droite', AltLeft: 'Alt gauche', AltRight: 'Alt droite', Backquote: '²', CapsLock: 'Verr. Maj', Tab: 'Tab' }
+const keyLabel = (c: string) => KEY_NAMES[c] ?? c.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Numpad/, 'Pavé num. ')
+const isDesktop = () => Boolean((window as unknown as { monappDesktop?: unknown }).monappDesktop)
+
+// Bouton « clique puis appuie sur la touche voulue »
+function KeyCapture({ value, onChange }: { value: string; onChange: (code: string) => void }) {
+  const [wait, setWait] = useState(false)
+  useEffect(() => {
+    if (!wait) return
+    const h = (e: KeyboardEvent) => { e.preventDefault(); e.stopPropagation(); if (e.code !== 'Escape') onChange(e.code); setWait(false) }
+    window.addEventListener('keydown', h, true)
+    return () => window.removeEventListener('keydown', h, true)
+  }, [wait, onChange])
+  return <button type="button" className="ghost small" onClick={() => setWait(true)}>{wait ? 'Appuie sur une touche… (Échap pour annuler)' : `Touche : ${keyLabel(value)}`}</button>
+}
 
 type Tab = 'profile' | 'games' | 'account' | 'look' | 'av' | 'screen'
 const ACCENTS = ['#7c5cff', '#00b8d9', '#23a55a', '#f0b232', '#f23f43', '#ff4ecd', '#ff7a45']
@@ -215,9 +232,17 @@ export default function ProfilePage() {
               ))}
               <input type="color" style={{ width: 60 }} value={prefs.accent} onChange={(e) => setPrefs({ accent: e.target.value })} />
             </div>
+            <label>Thème</label>
+            <select value={prefs.theme} onChange={(e) => setPrefs({ theme: e.target.value as typeof prefs.theme })}>
+              <option value="oled">OLED (noir profond, par défaut)</option>
+              <option value="night">Nuit (bleu foncé)</option>
+              <option value="graphite">Graphite (gris neutre)</option>
+              <option value="contrast">Contraste élevé (lisibilité maximale)</option>
+            </select>
             <label>Taille du texte : {prefs.fontSize} px</label>
             <input type="range" min={13} max={20} value={prefs.fontSize} onChange={(e) => setPrefs({ fontSize: Number(e.target.value) })} />
             <label className="perm"><input type="checkbox" checked={prefs.compact} onChange={(e) => setPrefs({ compact: e.target.checked })} /><span>Mode compact (messages plus serrés)</span></label>
+            <label className="perm"><input type="checkbox" checked={prefs.linkPreviews} onChange={(e) => setPrefs({ linkPreviews: e.target.checked })} /><span>Aperçus des liens sous les messages (le serveur va chercher la page : ton adresse IP n&apos;est pas montrée au site)</span></label>
             <label className="perm"><input type="checkbox" checked={prefs.reduceMotion} onChange={(e) => setPrefs({ reduceMotion: e.target.checked })} /><span>Réduire les animations</span></label>
             <label className="perm"><input type="checkbox" checked={prefs.uiSounds} onChange={(e) => { setPrefs({ uiSounds: e.target.checked }); if (e.target.checked) playUi('unmute') }} /><span>Sons du vocal (micro, sourdine, partage d’écran, entrées et sorties)</span></label>
             <label className="perm"><input type="checkbox" checked={prefs.messageSound} onChange={(e) => { setPrefs({ messageSound: e.target.checked }); if (e.target.checked) playMessageSound() }} /><span>Son quand un message arrive dans un autre salon</span></label>
@@ -242,7 +267,18 @@ export default function ProfilePage() {
             <label className="perm"><input type="checkbox" checked={prefs.noiseSuppression} onChange={(e) => setPrefs({ noiseSuppression: e.target.checked })} /><span>Réduction du bruit</span></label>
             <label className="perm"><input type="checkbox" checked={prefs.echoCancellation} onChange={(e) => setPrefs({ echoCancellation: e.target.checked })} /><span>Suppression de l&apos;écho</span></label>
             <label className="perm"><input type="checkbox" checked={prefs.autoGainControl} onChange={(e) => setPrefs({ autoGainControl: e.target.checked })} /><span>Réglage automatique du volume du micro</span></label>
-            <label>Volume des autres : {prefs.outputVolume} %</label>
+            <label className="perm"><input type="checkbox" checked={prefs.pushToTalk} onChange={(e) => { setPrefs({ pushToTalk: e.target.checked }); refreshMute() }} /><span><b>Appuyer pour parler</b> : ton micro ne s&apos;ouvre que tant que tu tiens la touche (quand MonApp est au premier plan)</span></label>
+            {prefs.pushToTalk && <div style={{ margin: '0 0 8px 28px' }}><KeyCapture value={prefs.pttKey} onChange={(c) => setPrefs({ pttKey: c })} /></div>}
+            <label className="perm"><input type="checkbox" checked={prefs.noiseGate} onChange={(e) => setPrefs({ noiseGate: e.target.checked })} /><span><b>Porte de bruit</b> : coupe ton micro quand tu ne parles pas (clavier, ventilateur, télé, bruits de la pièce)</span></label>
+            {prefs.noiseGate && (
+              <div>
+                <label>Sensibilité : seuil {prefs.gateThreshold} dB <span className="muted">(plus c’est haut, plus la porte est stricte)</span></label>
+                <input type="range" min={-70} max={-20} value={prefs.gateThreshold} onChange={(e) => setPrefs({ gateThreshold: Number(e.target.value) })} />
+                <MicTest />
+                <p className="muted">Astuce : lance le test, reste silencieux (la barre doit rester sous le trait blanc), puis parle (elle doit le dépasser). Réglé en direct, pris en compte dans un vocal en cours.</p>
+              </div>
+            )}
+            <label>Volume des autres : {prefs.outputVolume} %  <span className="muted">(pour régler une seule personne : clic droit sur elle dans le vocal)</span></label>
             <input type="range" min={0} max={100} value={prefs.outputVolume} onChange={(e) => { setPrefs({ outputVolume: Number(e.target.value) }); applyVolume() }} />
             <label>Volume du soundboard : {prefs.soundboardVolume} %</label>
             <input type="range" min={0} max={100} value={prefs.soundboardVolume} onChange={(e) => setPrefs({ soundboardVolume: Number(e.target.value) })} />
@@ -256,6 +292,19 @@ export default function ProfilePage() {
               {Object.entries(SCREEN_PRESETS).map(([id, p]) => <option key={id} value={id}>{p.label}</option>)}
             </select>
             <label className="perm"><input type="checkbox" checked={prefs.screenAudio} onChange={(e) => setPrefs({ screenAudio: e.target.checked })} /><span>Partager aussi le son de l&apos;ordinateur (si possible)</span></label>
+            <label className="perm"><input type="checkbox" checked={prefs.clipBuffer} onChange={(e) => setPrefs({ clipBuffer: e.target.checked })} /><span><b>Clip des 30 dernières secondes</b> : pendant ton partage d&apos;écran, MonApp garde en mémoire les 30 à 60 dernières secondes ; un bouton (ou Ctrl+Maj+K) en fait un clip. Demande un peu plus de processeur.</span></label>
+            {isDesktop() && (
+              <>
+                <label className="perm"><input type="checkbox" checked={prefs.overlay} onChange={(e) => setPrefs({ overlay: e.target.checked })} /><span><b>Overlay en jeu</b> : une petite liste de qui est en vocal (et qui parle) s&apos;affiche par-dessus ton jeu. Marche avec les jeux en « plein écran fenêtré » (pas le plein écran exclusif).</span></label>
+                {prefs.overlay && (
+                  <select value={prefs.overlayCorner} onChange={(e) => setPrefs({ overlayCorner: e.target.value as typeof prefs.overlayCorner })}>
+                    <option value="tr">En haut à droite</option><option value="tl">En haut à gauche</option><option value="br">En bas à droite</option><option value="bl">En bas à gauche</option>
+                  </select>
+                )}
+                <label className="perm"><input type="checkbox" checked={prefs.autoDnd} onChange={(e) => setPrefs({ autoDnd: e.target.checked })} /><span><b>Ne pas déranger automatique</b> : dès qu&apos;un jeu est détecté, ton statut passe en « Ne pas déranger » (et revient après).</span></label>
+                <p className="muted">Raccourcis valables partout, même dans un jeu : <b>Ctrl+Maj+M</b> micro · <b>Ctrl+Maj+D</b> sourdine · <b>Ctrl+Maj+K</b> sauver le clip.</p>
+              </>
+            )}
             <p className="muted">
               120 images/s demande un PC puissant <b>et</b> beaucoup de débit montant : chaque spectateur reçoit son propre flux
               (jusqu&apos;à 12 Mb/s × le nombre de spectateurs). Si ça saccade, choisis 1080p60 ou 720p30. Le partage d&apos;écran se lance

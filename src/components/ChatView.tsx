@@ -6,6 +6,10 @@ import Avatar from './Avatar'
 import { fxClass, styleOf } from '../lib/nameStyle'
 import Icon from './Icon'
 import EmojiPicker from './EmojiPicker'
+import { ComposerMenu, VoiceRecorderBar } from './ComposerTools'
+import ThreadPanel from './ThreadPanel'
+import { AudioNote, GameView, LinkPreviewCard, PollView, TranslateLine, firstUrl } from './MessageExtras'
+import { usePrefs } from '../lib/prefs'
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : 'Erreur')
 const fmt = (t: number) =>
@@ -63,6 +67,10 @@ export default function ChatView({
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<{ list: api.SearchResult[]; total: number } | null>(null)
   const [pins, setPins] = useState<api.Message[]>([])
+  const [thread, setThread] = useState<api.Message | null>(null)
+  const [recording, setRecording] = useState(false)
+  const [translated, setTranslated] = useState<Record<string, boolean>>({})
+  const prefs = usePrefs()
   const picked = useRef<Record<string, string>>({}) // @pseudo choisi dans la liste -> id
   const [mq, setMq] = useState<string | null>(null) // texte tapé après @
   const listRef = useRef<HTMLDivElement>(null)
@@ -89,9 +97,21 @@ export default function ChatView({
     setReplyTo(null)
     setEditing(null)
     setPanel(null)
+    setThread(null)
+    setRecording(false)
+    setTranslated({})
     picked.current = {}
+    try { setText(localStorage.getItem('draft:' + channelId) ?? '') } catch { setText('') }
     void load()
-  }, [load])
+  }, [load, channelId])
+
+  // Brouillon gardé pour chaque salon
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      try { if (text) localStorage.setItem('draft:' + channelId, text); else localStorage.removeItem('draft:' + channelId) } catch { /* stockage indisponible */ }
+    }, 400)
+    return () => window.clearTimeout(t)
+  }, [text, channelId])
 
   // Mises à jour en direct
   useEffect(() => {
@@ -100,6 +120,7 @@ export default function ChatView({
       if (!data || data.channelId !== channelId) return
       if (type === 'message') {
         const m = api.fixMessage(data as api.Message)
+        if (m.thread) return // les réponses de fil n'apparaissent que dans le fil
         setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]))
       } else if (type === 'message_edited') {
         const m = api.fixMessage(data as api.Message)
@@ -148,12 +169,14 @@ export default function ChatView({
     try {
       let out = content
       for (const [n, id] of Object.entries(picked.current)) out = out.split(`@${n}`).join(`<@${id}>`)
-      const m = await api.sendMessage(channelId, out, gif ? null : image, gif, replyTo?.id)
-      setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]))
+      const r = await api.sendMessageEx(channelId, out, gif ? null : image, gif, replyTo?.id)
+      const m = r.message
+      if (m) setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]))
+      if (r.notice) setError(r.notice)
       stick.current = true
       if (!gif) { setText(''); setImage(null); picked.current = {} }
       setReplyTo(null)
-      setError(null)
+      if (!r.notice) setError(null)
     } catch (e) {
       setError(errMsg(e))
     }
@@ -232,6 +255,22 @@ export default function ChatView({
     } catch (x) { setError(errMsg(x)) }
   }
 
+  const addLocal = (m: api.Message) => { setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m])); stick.current = true }
+  async function sendVoice(rec: { blob: Blob; wave: string; dur: number }) {
+    const m = await api.sendVoiceNote(channelId, rec.blob, rec.wave, rec.dur)
+    addLocal(m)
+    setRecording(false)
+  }
+  async function remindMe(m: api.Message) {
+    const v = await askText('Me le rappeler dans combien de minutes ?', '60')
+    const n = Number(v)
+    if (!v || !Number.isFinite(n) || n < 1) return
+    void run(async () => {
+      await api.addReminder({ in: Math.round(n), text: (m.content || '[message]').slice(0, 150), channelId, serverId: server.id, messageId: m.id })
+      setError(`⏰ Je te le rappelle dans ${Math.round(n)} min ✅`)
+    })
+  }
+
   async function run(fn: () => Promise<unknown>) {
     try {
       await fn()
@@ -275,6 +314,9 @@ export default function ChatView({
           ))}
         </div>
       )}
+      {thread && !dm && (
+        <ThreadPanel channelId={channelId} root={thread} me={me} canWrite={perms.send_messages} renderText={renderText} onClose={() => setThread(null)} />
+      )}
       {server.needsAccept && (
         <div className="rules">
           {server.community.welcome && <p><b>{server.community.welcome}</b></p>}
@@ -309,8 +351,8 @@ export default function ChatView({
             {dm ? 'Dis bonjour !' : 'C\'est le début du salon. Écris le premier message.'}
           </div>
         )}
-        {messages.map((m, i) => {
-          const prev = messages[i - 1]
+        {messages.filter((x) => !x.thread).map((m, i, vis) => {
+          const prev = vis[i - 1]
           const head = !prev || prev.author.id !== m.author.id || m.created - prev.created > 5 * 60 * 1000
           const authorIsOwner = members.find((x) => x.id === m.author.id)?.isOwner
           const canDelete = m.author.id === me.id || (perms.manage_messages && !authorIsOwner)
@@ -342,6 +384,12 @@ export default function ChatView({
                   </div>
                 ) : m.content && <div className={'msg-text' + (onlyEmoji ? ' jumbo' : '')}>{renderText(m.content)}{m.edited && <span className="muted edited"> (modifié)</span>}</div>}
                 {m.pinned && <div className="muted" style={{ fontSize: 12 }}>épinglé</div>}
+                {translated[m.id] && m.content && <TranslateLine text={m.content} />}
+                {m.bot && <span className="pill bot-pill">BOT</span>}
+                {m.poll && <PollView m={m} me={me.id} channelId={channelId} run={(fn) => void run(fn)} />}
+                {m.game && <GameView m={m} me={me.id} channelId={channelId} nameOf={nameOf} run={(fn) => void run(fn)} />}
+                {m.audio_url && <AudioNote url={m.audio_url} wave={m.wave} dur={m.dur} />}
+                {prefs.linkPreviews && !dm && m.content && !m.system && firstUrl(m.content) && <LinkPreviewCard url={firstUrl(m.content)} />}
                 {m.gif_url && <img className="msg-gif" src={m.gif_url} alt="GIF" loading="lazy" />}
                 {m.clip_url && <video className="msg-clip" src={m.clip_url} controls preload="metadata" onClick={(e) => e.stopPropagation()} />}
                 {m.image_url && (
@@ -349,6 +397,7 @@ export default function ChatView({
                     <img className="msg-img" src={m.image_url} alt="" loading="lazy" />
                   </a>
                 )}
+                {!!m.thread_count && <button className="thread-chip" onClick={(e) => { e.stopPropagation(); setThread(m) }}>💬 {m.thread_count} réponse{m.thread_count > 1 ? 's' : ''} dans le fil</button>}
                 {Object.keys(m.reactions).length > 0 && (
                   <div className="chips">
                     {Object.entries(m.reactions).map(([emoji, ids]) => (
@@ -374,6 +423,9 @@ export default function ChatView({
                     {perms.send_messages && <button className="iconbtn" title="Répondre" onClick={() => { setReplyTo(m); setActive(null); taRef.current?.focus() }}><Icon name="reply" size={18} /></button>}
                     {m.author.id === me.id && !m.clip_url && <button className="iconbtn" title="Modifier" onClick={() => { setEditing({ id: m.id, text: m.content }); setActive(null) }}><Icon name="edit" size={18} /></button>}
                     {!dm && m.author.id !== me.id && !m.system && <button className="iconbtn" title="Signaler aux modérateurs" onClick={() => void (async () => { const r = await askText('Pourquoi signaler ce message ?'); if (r !== null) void run(async () => { await api.reportMessage(channelId, m.id, r); setError('Signalement envoyé aux modérateurs ✅') }) })()}><Icon name="block" size={18} /></button>}
+                    {!dm && !m.system && !m.bot && <button className="iconbtn" title="Ouvrir / créer un fil de discussion" onClick={() => { setActive(null); setThread(m) }}><Icon name="message" size={18} /></button>}
+                    {!m.system && <button className="iconbtn" title="Me le rappeler plus tard" onClick={() => { setActive(null); void remindMe(m) }}><Icon name="bell" size={18} /></button>}
+                    {m.content && !m.system && <button className="iconbtn" title="Traduire en français" onClick={() => setTranslated((t) => ({ ...t, [m.id]: !t[m.id] }))}><Icon name="swap" size={18} /></button>}
                     {!dm && perms.manage_messages && <button className="iconbtn" title={m.pinned ? 'Désépingler' : 'Épingler'} onClick={() => { setActive(null); void run(() => api.togglePin(channelId, m.id)) }}><Icon name="pin" size={18} /></button>}
                     {canDelete && <button className="iconbtn" title="Supprimer" onClick={() => { setActive(null); void run(() => api.deleteMessage(channelId, m.id)) }}><Icon name="trash" size={18} /></button>}
                   </div>
@@ -411,13 +463,14 @@ export default function ChatView({
         </div>
       )}
       <form className="composer" onSubmit={(e) => { e.preventDefault(); void send() }}>
-        {perms.attach_files && (
+        {!dm && !recording && <ComposerMenu channelId={channelId} members={members} me={me.id} text={text} onMessage={addLocal} notice={(t) => setError(t)} onVoice={() => { if (perms.attach_files) setRecording(true); else setError("Tu n'as pas la permission d'envoyer des fichiers ici.") }} />}
+        {perms.attach_files && !recording && (
           <label className="attach-btn" title="Joindre une image">
             <Icon name="plus" size={22} />
             <input type="file" accept="image/*" onChange={(e) => void pickImage(e)} hidden />
           </label>
         )}
-        <textarea
+        {recording ? <VoiceRecorderBar onSend={sendVoice} onCancel={() => setRecording(false)} /> : <textarea
           ref={taRef}
           rows={1}
           value={text}
@@ -432,9 +485,9 @@ export default function ChatView({
               void send()
             }
           }}
-        />
-        <button type="button" className="iconbtn" title="Emojis et GIFs" onClick={() => setPicker((x) => !x)}><Icon name="smile" size={24} /></button>
-        <button className="iconbtn" title="Envoyer" disabled={sending || (!text.trim() && !image)}><Icon name="send" size={22} /></button>
+        />}
+        {!recording && <button type="button" className="iconbtn" title="Emojis et GIFs" onClick={() => setPicker((x) => !x)}><Icon name="smile" size={24} /></button>}
+        {!recording && <button className="iconbtn" title="Envoyer" disabled={sending || (!text.trim() && !image)}><Icon name="send" size={22} /></button>}
         {candidates.length > 0 && (
           <div className="mention-list">
             {candidates.map((m) => (

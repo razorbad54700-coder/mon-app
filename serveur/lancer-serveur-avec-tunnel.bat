@@ -9,7 +9,20 @@ if errorlevel 1 (
   exit /b
 )
 set MONAPP_TUNNEL=cloudflare
+:boucle
 node server.js
+rem Code 75 = redemarrage demande depuis l'appli ; autre code non nul = plantage -> on relance tout seul
+if %errorlevel%==75 (
+  echo Redemarrage du serveur...
+  timeout /t 2 /nobreak >nul
+  goto boucle
+)
+if not %errorlevel%==0 (
+  echo.
+  echo Le serveur a plante. Redemarrage dans 5 secondes... ^(ferme la fenetre pour annuler^)
+  timeout /t 5 /nobreak >nul
+  goto boucle
+)
 echo.
 echo Le serveur s'est arrete.
 pause

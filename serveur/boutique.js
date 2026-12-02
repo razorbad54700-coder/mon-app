@@ -164,6 +164,90 @@ const TITLE_EMOJI = {
 }
 const slug = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')
 
+// ---------- 4. EFFETS DE PROFIL (particules sur la carte de profil) ----------
+// Calque `.pfx` posé par-dessus la carte : uniquement du CSS (aucune image).
+const PROFILE_FX = [
+  { key: 'etincelles', label: 'Étincelles', emoji: '✨', price: 450,
+    css: () => `background-image:radial-gradient(circle at 12% 22%,var(--c3) 0 1.5px,transparent 3px),radial-gradient(circle at 78% 14%,var(--c1) 0 2px,transparent 3.5px),radial-gradient(circle at 44% 62%,var(--c3) 0 1.5px,transparent 3px),radial-gradient(circle at 90% 70%,var(--c2) 0 2px,transparent 3.5px),radial-gradient(circle at 26% 86%,var(--c1) 0 1.5px,transparent 3px),radial-gradient(circle at 62% 38%,var(--c2) 0 1.5px,transparent 3px);animation:pfxTwinkle 2.2s ease-in-out infinite alternate;` },
+  { key: 'neige', label: 'Neige', emoji: '❄️', price: 500,
+    css: () => `background-image:radial-gradient(circle,var(--c3) 0 2px,transparent 3px),radial-gradient(circle,var(--c1) 0 1.5px,transparent 2.5px),radial-gradient(circle,var(--c3) 0 1px,transparent 2px);background-size:90px 90px,140px 140px,60px 60px;background-position:0 0,40px 20px,10px 30px;animation:pfxFall 9s linear infinite;` },
+  { key: 'coeurs', label: 'Cœurs flottants', emoji: '💗', price: 600,
+    css: () => ``, extra: (S) => `${S}::before,${S}::after{content:"♥  ♥   ♥  ♥";position:absolute;left:4%;right:4%;bottom:-24px;font-size:17px;letter-spacing:12px;white-space:nowrap;color:var(--c1);opacity:0;animation:pfxRise 5.5s ease-in infinite}${S}::after{content:"♥   ♥  ♥";left:14%;font-size:12px;color:var(--c2);animation-delay:2.6s;animation-duration:6.5s}` },
+  { key: 'lucioles', label: 'Lucioles', emoji: '🪲', price: 650,
+    css: () => `background-image:radial-gradient(circle,var(--c3) 0 1.5px,var(--c1) 3px,transparent 7px),radial-gradient(circle,var(--c3) 0 1px,var(--c2) 2.5px,transparent 6px);background-size:110px 110px,170px 170px;background-position:0 0,50px 40px;animation:pfxDrift 7s ease-in-out infinite alternate;` },
+  { key: 'pluie', label: 'Pluie', emoji: '🌧️', price: 400,
+    css: () => `background-image:radial-gradient(ellipse 1.2px 9px at 30% 40%,var(--c1),transparent),radial-gradient(ellipse 1px 7px at 70% 60%,var(--c3),transparent);background-size:46px 58px,71px 83px;animation:pfxRain .7s linear infinite;` },
+  { key: 'confettis', label: 'Confettis', emoji: '🎊', price: 700,
+    css: () => `background-image:radial-gradient(circle,var(--c1) 0 2.5px,transparent 3.5px),radial-gradient(circle,var(--c2) 0 2px,transparent 3px),radial-gradient(circle,var(--c3) 0 2.5px,transparent 3.5px);background-size:80px 80px,110px 110px,130px 130px;background-position:0 0,35px 15px,60px 50px;animation:pfxFall 6s linear infinite;` },
+  { key: 'bulles', label: 'Bulles', emoji: '🫧', price: 550,
+    css: () => `background-image:radial-gradient(circle,transparent 5px,var(--c3) 5.5px 6.5px,transparent 7px),radial-gradient(circle,transparent 3px,var(--c1) 3.5px 4.5px,transparent 5px);background-size:100px 100px,70px 70px;background-position:0 0,30px 25px;animation:pfxBubbles 8s linear infinite;` },
+  { key: 'eclairs', label: 'Éclairs', emoji: '⚡', price: 900,
+    css: () => `background:radial-gradient(circle at 30% 0%,var(--c3),transparent 55%),radial-gradient(circle at 85% 10%,var(--c1),transparent 50%);opacity:0;animation:pfxFlash 5s linear infinite;` },
+  { key: 'aurore', label: 'Aurore', emoji: '🌌', price: 1100,
+    css: () => `background-image:linear-gradient(115deg,transparent 5%,var(--c1) 30%,var(--c2) 55%,transparent 80%);background-size:300% 100%;opacity:.35;mix-blend-mode:screen;animation:pfxAurora 9s ease-in-out infinite alternate;` },
+]
+const PFX_KEYFRAMES = `
+@keyframes pfxTwinkle{from{opacity:.25}to{opacity:1}}
+@keyframes pfxFall{from{background-position:0 0,40px 20px,10px 30px}to{background-position:20px 90px,60px 160px,25px 90px}}
+@keyframes pfxRain{from{background-position:0 0,20px 0}to{background-position:-6px 58px,14px 83px}}
+@keyframes pfxBubbles{from{background-position:0 100px,30px 95px}to{background-position:14px 0,20px 25px}}
+@keyframes pfxRise{0%{transform:translateY(0);opacity:0}15%{opacity:.9}100%{transform:translateY(-150px);opacity:0}}
+@keyframes pfxDrift{from{background-position:0 0,50px 40px;opacity:.5}to{background-position:30px -25px,10px 70px;opacity:1}}
+@keyframes pfxFlash{0%,86%,100%{opacity:0}88%{opacity:.85}90%{opacity:.1}92%{opacity:.95}96%{opacity:0}}
+@keyframes pfxAurora{from{background-position:0 0}to{background-position:100% 0}}
+`
+
+// ---------- 5. OBJETS DE SAISON (achetables seulement pendant la fenêtre, conservés ensuite) ----------
+const SEASON_PALETTES = [
+  ['citrouille', 'Citrouille', '#ff7a00', '#7c3aed', '#ffe0b3'], ['spectre', 'Spectre', '#9be15d', '#6b21a8', '#eaffd0'],
+  ['noel', 'Noël', '#e53935', '#2e7d32', '#fff3c4'], ['neige', 'Neige', '#d8efff', '#7fc4f5', '#ffffff'],
+  ['cupidon', 'Cupidon', '#ff4d8d', '#ff8fb7', '#ffe3ee'], ['passion', 'Passion', '#d50032', '#ff5c8a', '#ffd1dc'],
+  ['sakura', 'Sakura', '#ffb7d5', '#f06292', '#fff0f6'], ['prairie', 'Prairie', '#8bc34a', '#fdd835', '#f4ffd9'],
+  ['soleil', 'Soleil', '#ffca28', '#ff7043', '#fff8d6'], ['lagon', 'Lagon', '#00e5ff', '#1de9b6', '#dffffa'],
+]
+for (const x of SEASON_PALETTES) PAL[x[0]] = { key: x[0], name: x[1], c1: x[2], c2: x[3], c3: x[4] }
+// from / to = [mois, jour] ; une saison peut enjamber le Nouvel An
+const SEASONS = [
+  { key: 'halloween', label: 'Halloween', emoji: '🎃', from: [10, 15], to: [11, 2], pals: ['citrouille', 'spectre'], titles: ['Chasseur de citrouilles', 'Esprit frappeur'] },
+  { key: 'noel', label: 'Noël', emoji: '🎄', from: [12, 1], to: [1, 6], pals: ['noel', 'neige'], titles: ['Lutin farceur', 'Père Noël en chef'] },
+  { key: 'valentin', label: 'Saint-Valentin', emoji: '💘', from: [2, 7], to: [2, 15], pals: ['cupidon', 'passion'], titles: ['Cœur à prendre', 'Roméo des salons'] },
+  { key: 'printemps', label: 'Printemps', emoji: '🌸', from: [3, 20], to: [4, 20], pals: ['sakura', 'prairie'], titles: ['Fleur de cerisier', 'Jardinier du chat'] },
+  { key: 'ete', label: 'Été', emoji: '☀️', from: [6, 21], to: [9, 1], pals: ['soleil', 'lagon'], titles: ['Roi de la plage', 'Sauveteur de salon'] },
+]
+const seasonRange = (sea, now = new Date()) => {
+  const y = now.getFullYear()
+  const mk = (yy) => ({ a: new Date(yy, sea.from[0] - 1, sea.from[1]), b: new Date(yy, sea.to[0] - 1, sea.to[1] + 1) })
+  let r = mk(y)
+  if (sea.to[0] < sea.from[0]) { // enjambe le Nouvel An
+    r = now.getMonth() + 1 <= sea.to[0] ? { a: new Date(y - 1, sea.from[0] - 1, sea.from[1]), b: new Date(y, sea.to[0] - 1, sea.to[1] + 1) } : { a: new Date(y, sea.from[0] - 1, sea.from[1]), b: new Date(y + 1, sea.to[0] - 1, sea.to[1] + 1) }
+  }
+  return r
+}
+const seasonActive = (key, now = new Date()) => {
+  const sea = SEASONS.find((x) => x.key === key)
+  if (!sea) return false
+  const r = seasonRange(sea, now)
+  return now >= r.a && now < r.b
+}
+function buildSeasonal() {
+  const items = []
+  SEASONS.forEach((sea, si) => {
+    sea.pals.forEach((pal, pi) => {
+      const p = PAL[pal]
+      const mk = (slot, prefix, fam, idx) => {
+        const price = Math.round((fam.price * 1.25) / 10) * 10
+        items.push({ id: `${prefix}_${fam.key}_${pal}`, slot, name: `${fam.label} ${p.name}`, emoji: fam.emoji, price, fam: fam.key, famLabel: fam.label, rarity: rarityOf(price), gen: true, pal, season: sea.key })
+      }
+      for (let k = 0; k < 2; k++) mk('name_fx', 'nx', NAME_STYLES[(si * 3 + pi * 2 + k) % NAME_STYLES.length])
+      for (let k = 0; k < 2; k++) mk('frame', 'fr', FRAME_STYLES[(si * 3 + pi * 2 + k + 1) % FRAME_STYLES.length])
+      mk('banner_fx', 'bn', BANNER_STYLES[(si * 2 + pi) % BANNER_STYLES.length])
+      mk('profile_fx', 'pf', PROFILE_FX[(si * 2 + pi + 1) % PROFILE_FX.length])
+    })
+    sea.titles.forEach((t) => items.push({ id: 'tt_' + slug(t), slot: 'title', name: `Titre « ${t} »`, emoji: sea.emoji, price: 800, value: t, fam: 'epic', famLabel: 'epic', rarity: 'epic', gen: true, season: sea.key }))
+  })
+  return items
+}
+
 // ---------- Génération du catalogue ----------
 // n palettes « bien réparties » pour la famille i
 const palsFor = (i, n) => {
@@ -184,13 +268,14 @@ function buildCatalog() {
   NAME_STYLES.forEach((f, i) => palsFor(i, 9).forEach((p) => add('name_fx', 'nx', f, p, i)))
   FRAME_STYLES.forEach((f, i) => palsFor(i + 3, 14).forEach((p) => add('frame', 'fr', f, p, i)))
   BANNER_STYLES.forEach((f, i) => palsFor(i + 5, 12).forEach((p) => add('banner_fx', 'bn', f, p, i)))
+  PROFILE_FX.forEach((f, i) => palsFor(i + 2, 4).forEach((p) => add('profile_fx', 'pf', f, p, i)))
   for (const [rar, list] of Object.entries(TITLES)) {
     list.forEach((t, i) => {
       const emo = TITLE_EMOJI[rar]
       items.push({ id: 'tt_' + slug(t), slot: 'title', name: `Titre « ${t} »`, emoji: emo[i % emo.length], price: TITLE_PRICE[rar], value: t, fam: rar, famLabel: rar, rarity: rar, gen: true })
     })
   }
-  return items
+  return [...items, ...buildSeasonal()]
 }
 
 // ---------- Feuille de style ----------
@@ -253,6 +338,14 @@ function buildCss(items) {
     if (f.after) out.push(`${S}::after{${f.after()}}`)
   }
   for (const f of BANNER_STYLES) out.push(`[class*=" bn_${f.key}_"]{${bannerRule(f)}}`)
+  out.push(PFX_KEYFRAMES)
+  out.push('.pfx{position:absolute;inset:0;pointer-events:none;overflow:hidden;border-radius:inherit;z-index:1}')
+  for (const f of PROFILE_FX) {
+    const S = `.pfx[class*=" pf_${f.key}_"]`
+    if (f.css()) out.push(`${S}{${f.css()}}`)
+    if (f.extra) out.push(f.extra(S))
+  }
+  out.push('@media (prefers-reduced-motion:reduce){.pfx,.pfx::before,.pfx::after{animation:none !important}}')
   // Variables de couleur de chaque objet généré
   for (const it of items) {
     if (!it.gen || !it.pal) continue
@@ -270,4 +363,4 @@ function cssWithEtag(items) {
   return { css, etag }
 }
 
-module.exports = { PALETTES, NAME_STYLES, FRAME_STYLES, BANNER_STYLES, TITLES, buildCatalog, buildCss, cssWithEtag, rarityOf }
+module.exports = { PALETTES, SEASON_PALETTES, SEASONS, seasonRange, seasonActive, PROFILE_FX, NAME_STYLES, FRAME_STYLES, BANNER_STYLES, TITLES, buildCatalog, buildCss, cssWithEtag, rarityOf }

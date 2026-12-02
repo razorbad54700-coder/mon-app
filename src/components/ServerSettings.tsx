@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react'
 import * as api from '../lib/api'
 import Avatar from './Avatar'
 import ServerAdvanced from './ServerAdvanced'
+import ServerExtras from './ServerExtras'
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : 'Erreur')
-type Tab = 'general' | 'look' | 'automod' | 'reports' | 'advanced' | 'invite' | 'community' | 'roles' | 'channels' | 'sounds' | 'bans' | 'audit'
+type Tab = 'general' | 'look' | 'automod' | 'reports' | 'advanced' | 'invite' | 'community' | 'roles' | 'channels' | 'sounds' | 'bans' | 'audit' | 'extras'
 const GROUPS = ['Général', 'Modération', 'Membres', 'Texte', 'Vocal']
 
 function PermEditor({ value, onChange, mine }: { value: api.Perms; onChange: (p: api.Perms) => void; mine: api.Perms }) {
@@ -60,6 +61,7 @@ export default function ServerSettings({
     ['sounds', 'Soundboard', Boolean(p.manage_soundboard)],
     ['bans', 'Bannis', Boolean(p.ban_members)],
     ['audit', 'Journal', Boolean(p.manage_server)],
+    ['extras', 'Niveaux & bots', Boolean(p.manage_server)],
   ]
   const visible = tabs.filter((t) => t[2])
   const [tab, setTab] = useState<Tab>(visible[0]?.[0] ?? 'general')
@@ -110,9 +112,10 @@ export default function ServerSettings({
   const [cCat, setCCat] = useState('')
   const [cNsfw, setCNsfw] = useState(false)
   const [cLimit, setCLimit] = useState(0)
+  const [cTtl, setCTtl] = useState(0)
   const [cRoles, setCRoles] = useState<string[]>([])
   useEffect(() => {
-    if (ch) { setCName(ch.name); setCTopic(ch.topic); setCSlow(ch.slowmode); setCRO(ch.readonly); setCCat(ch.category ?? ''); setCNsfw(Boolean(ch.nsfw)); setCLimit(ch.userLimit ?? 0); setCRoles(ch.roles ?? []) }
+    if (ch) { setCName(ch.name); setCTopic(ch.topic); setCSlow(ch.slowmode); setCRO(ch.readonly); setCCat(ch.category ?? ''); setCNsfw(Boolean(ch.nsfw)); setCLimit(ch.userLimit ?? 0); setCRoles(ch.roles ?? []); setCTtl(ch.ttlHours ?? 0) }
   }, [ch?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   // --- Sons ---
   const [sName, setSName] = useState('')
@@ -261,6 +264,8 @@ export default function ServerSettings({
 
         {(tab === 'look' || tab === 'advanced' || tab === 'invite' || tab === 'audit' || tab === 'automod' || tab === 'reports') && <ServerAdvanced key={tab} server={server} part={tab} run={run} />}
 
+        {tab === 'extras' && <ServerExtras server={server} run={run} />}
+
         {tab === 'channels' && (
           <div>
             <label>Salon</label>
@@ -282,6 +287,15 @@ export default function ServerSettings({
                 )}
                 <label>Catégorie (laisser vide = aucune)</label>
                 <input value={cCat} maxLength={30} onChange={(e) => setCCat(e.target.value)} placeholder="ex : JEUX" />
+                {ch.type === 'text' && (
+                  <>
+                    <label>Messages éphémères : supprimés automatiquement après … heures (0 = jamais)</label>
+                    <div className="row">
+                      <input type="number" min={0} max={8760} value={cTtl} onChange={(e) => setCTtl(Number(e.target.value))} />
+                      <button className="small ghost" onClick={() => void run(() => api.setChannelTtl(ch.id, cTtl), cTtl ? `Les messages disparaîtront après ${cTtl} h ✅` : 'Messages conservés ✅')}>Appliquer</button>
+                    </div>
+                  </>
+                )}
                 {ch.type === 'text' && <label className="perm"><input type="checkbox" checked={cNsfw} onChange={(e) => setCNsfw(e.target.checked)} /><span>Salon 18+</span></label>}
                 {ch.type === 'voice' && (
                   <>

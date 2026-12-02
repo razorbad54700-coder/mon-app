@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import * as api from './api'
 import { startLatencyProbe } from './latency'
+import { createNoiseGate, type Gate } from './noiseGate'
 import { subscribe } from './events'
 import { SCREEN_PRESETS, getPrefs, setPrefs } from './prefs'
 import { playBuiltin, playUi, playUrl } from './sounds'
@@ -28,6 +29,7 @@ export type VoiceState = {
   ping: number | null // latence vers le serveur (ms)
   loss: number | null // paquets perdus (%)
   latSource: 'ws' | 'http' | null
+  replay: boolean // le tampon « 30 dernières secondes » tourne
 }
 
 const initial: VoiceState = {
@@ -51,6 +53,7 @@ const initial: VoiceState = {
   ping: null,
   loss: null,
   latSource: null,
+  replay: false,
 }
 
 let state: VoiceState = initial
@@ -102,6 +105,7 @@ let iceServers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }]
 let audioCtx: AudioContext | null = null
 let pingTimer: ReturnType<typeof setInterval> | null = null
 let stopProbe: (() => void) | null = null
+let micGate: Gate | null = null
 let probeLoss = 0
 let rtcLoss: number | null = null
 const rtcPrev = new Map<string, { lost: number; recv: number }>()
@@ -168,8 +172,18 @@ function playRemote(id: string, stream: MediaStream) {
   }
   if (a.srcObject !== stream) a.srcObject = stream
   a.muted = state.deafened
-  a.volume = getPrefs().outputVolume / 100
+  a.volume = volFor(id)
   void a.play().catch(() => {})
+  replayAdd(stream)
+}
+// Volume réel d'une personne = volume général × réglage perso (la clé peut être « id » ou « id:quelquechose »)
+const volFor = (key: string) => Math.max(0, Math.min(1, (getPrefs().outputVolume / 100) * ((getPrefs().userVolumes[key.split(':')[0]] ?? 100) / 100)))
+export function setUserVolume(userId: string, percent: number) {
+  const v = { ...getPrefs().userVolumes }
+  if (percent === 100) delete v[userId]
+  else v[userId] = Math.max(0, Math.min(100, Math.round(percent)))
+  setPrefs({ userVolumes: v })
+  applyVolume()
 }
 function stopAudio(key: string) {
   const a = audios.get(key)
@@ -180,8 +194,8 @@ function stopAudio(key: string) {
   }
 }
 export function applyVolume() {
-  audios.forEach((a) => {
-    a.volume = getPrefs().outputVolume / 100
+  audios.forEach((a, k) => {
+    a.volume = volFor(k)
   })
 }
 
@@ -331,9 +345,12 @@ function cleanup() {
   monitors.forEach((stop) => stop())
   monitors.clear()
   stopClipRecorder(false)
+  stopReplay()
   screenStream?.getTracks().forEach((t) => t.stop())
   screenStream = null
   local?.getTracks().forEach((t) => t.stop())
+  micGate?.stop()
+  micGate = null
   local = null
   void audioCtx?.close().catch(() => {})
   audioCtx = null
@@ -398,7 +415,10 @@ export async function joinVoice(channelId: string, userId: string) {
       }
       if (pr.micId) audio.deviceId = { ideal: pr.micId }
       const mic = await navigator.mediaDevices.getUserMedia({ audio })
-      local.addTrack(mic.getAudioTracks()[0])
+      const rawTrack = mic.getAudioTracks()[0]
+      const gate = pr.noiseGate ? createNoiseGate(rawTrack, () => getPrefs().gateThreshold) : null
+      micGate = gate
+      local.addTrack(gate ? gate.track : rawTrack)
     } catch {
       micError = 'Micro refusé ou introuvable : tu peux écouter mais pas parler.'
     }
@@ -418,6 +438,9 @@ export async function joinVoice(channelId: string, userId: string) {
       channelId, participants, connecting: false, localStream: local,
       muted: false, deafened: false, camera: false, screen: false, localScreen: null, screens: {}, recording: false, streams: {}, speaking: [], error: micError,
     })
+    installKeys()
+    pttHeld = false
+    applyMute()
     if (local.getAudioTracks().length) monitor(userId, local)
     for (const p of participants) if (p.userId !== userId) createPeer(p.userId)
     playUi('join')
@@ -443,13 +466,36 @@ export async function leaveVoice() {
   if (had) await api.leaveVoiceChannel().catch(() => {})
 }
 
+let pttHeld = false
 function applyMute() {
+  const ptt = getPrefs().pushToTalk
   local?.getAudioTracks().forEach((t) => {
-    t.enabled = !state.muted
+    t.enabled = !state.muted && (!ptt || pttHeld)
   })
   audios.forEach((a) => {
     a.muted = state.deafened
   })
+}
+
+export const refreshMute = () => applyMute()
+
+// Appuyer pour parler : la touche choisie ouvre le micro tant qu'elle est enfoncée (appli au premier plan)
+let keysInstalled = false
+function installKeys() {
+  if (keysInstalled) return
+  keysInstalled = true
+  const typing = (e: KeyboardEvent) => {
+    const el = e.target as HTMLElement | null
+    return Boolean(el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable)) && /^(Key|Digit|Space|Enter|Numpad)/.test(e.code)
+  }
+  const set1 = (down: boolean) => {
+    if (pttHeld === down) return
+    pttHeld = down
+    if (state.channelId && getPrefs().pushToTalk) { applyMute(); pushState() }
+  }
+  window.addEventListener('keydown', (e) => { if (getPrefs().pushToTalk && e.code === getPrefs().pttKey && !e.repeat && !typing(e)) set1(true) })
+  window.addEventListener('keyup', (e) => { if (e.code === getPrefs().pttKey) set1(false) })
+  window.addEventListener('blur', () => set1(false))
 }
 
 export function toggleMute() {
@@ -610,6 +656,7 @@ export async function startScreen() {
     set({ screen: true, localScreen: s, error: null, streamName: nextStreamName || (vt.label && !/^(screen|web-contents)/i.test(vt.label) ? vt.label : 'Ton écran'), screenAudio: at.length > 0 && pr.screenAudio })
     nextStreamName = null
     playUi('streamStart')
+    if (pr.clipBuffer) startReplay()
     pushState()
   } catch (e) {
     if (e instanceof DOMException && e.name === 'AbortError') return
@@ -631,6 +678,7 @@ export function stopScreen() {
     p.screenSenders = []
   }
   screenStream = null
+  stopReplay()
   set({ screen: false, localScreen: null, streamName: null, screenAudio: false })
   playUi('streamStop')
   pushState()
@@ -699,6 +747,85 @@ export const stopClip = () => stopClipRecorder(true)
 export function discardClip() {
   if (state.clip) URL.revokeObjectURL(state.clip.url)
   if (state.clip) set({ clip: null })
+}
+
+// ----- Tampon de clip : les ~30 à 60 dernières secondes, sauvegardables d'un clic (ou Ctrl+Maj+K) -----
+// Deux enregistreurs décalés de 30 s, chacun redémarré toutes les 60 s : à tout moment l'un des deux a entre 30 et 60 s de vidéo complète.
+type ReplaySlot = { rec: MediaRecorder; chunks: Blob[]; started: number }
+let replayCtx: AudioContext | null = null
+let replayDest: MediaStreamAudioDestinationNode | null = null
+let replayStream: MediaStream | null = null
+let replayTimer: ReturnType<typeof setInterval> | null = null
+let replayN = 0
+const replaySlots: (ReplaySlot | null)[] = [null, null]
+const replayConnected = new Set<string>()
+function replayAdd(s: MediaStream | null | undefined) {
+  if (!replayCtx || !replayDest || !s || !s.getAudioTracks().length || replayConnected.has(s.id)) return
+  replayConnected.add(s.id)
+  try { replayCtx.createMediaStreamSource(s).connect(replayDest) } catch { /* flux déjà fermé */ }
+}
+function replayDrop(i: number) {
+  const s = replaySlots[i]
+  replaySlots[i] = null
+  if (!s) return
+  s.rec.ondataavailable = null
+  s.rec.onstop = null
+  try { if (s.rec.state !== 'inactive') s.rec.stop() } catch { /* déjà arrêté */ }
+}
+function replayNewSlot(): ReplaySlot | null {
+  if (!replayStream) return null
+  try {
+    const mime = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m))
+    const rec = new MediaRecorder(replayStream, { ...(mime ? { mimeType: mime } : {}), videoBitsPerSecond: 2_500_000 })
+    const chunks: Blob[] = []
+    rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data) }
+    rec.start(1000)
+    return { rec, chunks, started: Date.now() }
+  } catch { return null }
+}
+export function startReplay() {
+  if (replayTimer || typeof MediaRecorder === 'undefined') return
+  const video = screenStream?.getVideoTracks()[0] ?? local?.getVideoTracks()[0]
+  if (!video) return
+  try {
+    replayCtx = new AudioContext()
+    replayDest = replayCtx.createMediaStreamDestination()
+    replayAdd(local)
+    replayAdd(screenStream)
+    Object.values(state.streams).forEach(replayAdd)
+    replayStream = new MediaStream([video, ...replayDest.stream.getAudioTracks()])
+    replayN = 0
+    const tick = () => { const i = replayN % 2; replayDrop(i); replaySlots[i] = replayNewSlot(); replayN++ }
+    tick()
+    replayTimer = setInterval(tick, 30000)
+    set({ replay: true })
+  } catch { stopReplay() }
+}
+export function stopReplay() {
+  if (replayTimer) clearInterval(replayTimer)
+  replayTimer = null
+  replayDrop(0)
+  replayDrop(1)
+  void replayCtx?.close().catch(() => {})
+  replayCtx = null
+  replayDest = null
+  replayStream = null
+  replayConnected.clear()
+  if (state.replay) set({ replay: false })
+}
+export function saveReplay() {
+  const live = replaySlots.map((s, i) => ({ s, i })).filter((x): x is { s: ReplaySlot; i: number } => x.s !== null).sort((a, b) => a.s.started - b.s.started)
+  if (!live.length) return set({ error: "Active « Clip des 30 dernières secondes » dans Profil → Audio / Vidéo, puis partage ton écran." })
+  const { s, i } = live[0]
+  if (Date.now() - s.started < 8000) return set({ error: 'Attends quelques secondes : le tampon vient de démarrer.' })
+  replaySlots[i] = null
+  s.rec.onstop = () => {
+    if (!s.chunks.length) return
+    discardClip()
+    const blob = new Blob(s.chunks, { type: 'video/webm' })
+    set({ clip: { blob, url: URL.createObjectURL(blob) } })
+  }
+  try { s.rec.stop() } catch { /* déjà arrêté */ }
 }
 
 // ----- Réglages du partage d'écran en direct -----

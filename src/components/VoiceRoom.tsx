@@ -8,7 +8,7 @@ import { fxClass, styleOf } from '../lib/nameStyle'
 import Icon from './Icon'
 import { HeadsetIcon, MicIcon } from './AnimIcons'
 import { SCREEN_PRESETS, setPrefs, usePrefs } from '../lib/prefs'
-import { canShareScreen, discardClip, joinVoice, leaveVoice, setScreenQuality, setStreamName, startClip, startScreen, stopClip, stopScreen, toggleCamera, toggleDeafen, toggleMute, toggleScreenAudio, useVoice } from '../lib/voice'
+import { canShareScreen, discardClip, joinVoice, leaveVoice, setScreenQuality, setStreamName, saveReplay, setUserVolume, startClip, startScreen, stopClip, stopScreen, toggleCamera, toggleDeafen, toggleMute, toggleScreenAudio, useVoice } from '../lib/voice'
 import { BUILTIN } from '../lib/sounds'
 
 type Desktop = {
@@ -187,6 +187,20 @@ export default function VoiceRoom({ server, channel, me, members, onChanged, sta
     else void el.requestFullscreen?.().catch(() => undefined)
   }
 
+  // Clic droit sur une personne : volume perso (ne change que ce que TOI tu entends)
+  function openUserMenu(e: React.MouseEvent, userId: string) {
+    e.preventDefault()
+    e.stopPropagation()
+    if (userId === me.id) return
+    const cur = prefs.userVolumes[userId] ?? 100
+    const items: MenuItem[] = [
+      { label: `Volume de ${nameOf(userId)} : ${cur} %`, icon: 'volume', disabled: true },
+      ...[0, 25, 50, 75, 100].map((p) => ({ label: p === 0 ? 'Muet pour moi' : `${p} %`, radio: cur === p, onClick: () => setUserVolume(userId, p) } as MenuItem)),
+    ]
+    if (cur !== 100) items.push({ sep: true }, { label: 'Remettre à 100 %', onClick: () => setUserVolume(userId, 100) })
+    setMenu({ x: e.clientX, y: e.clientY, items })
+  }
+
   function openStreamMenu(e: React.MouseEvent, t: Tile) {
     e.preventDefault()
     e.stopPropagation()
@@ -243,7 +257,7 @@ export default function VoiceRoom({ server, channel, me, members, onChanged, sta
     }
     const speaking = v.speaking.includes(t.userId)
     return (
-      <div key={t.key} className={'vtile user ' + mode + (speaking ? ' speaking' : '')} style={{ ['--tint' as string]: tint(m ? { id: m.id, banner_color: m.banner_color } : { id: t.userId }) }}>
+      <div key={t.key} onContextMenu={(e) => openUserMenu(e, t.userId)} className={'vtile user ' + mode + (speaking ? ' speaking' : '')} style={{ ['--tint' as string]: tint(m ? { id: m.id, banner_color: m.banner_color } : { id: t.userId }) }}>
         {inRoom && p?.camera && t.stream ? <Video stream={t.stream} mirror={mine} /> : <Avatar url={(mine ? me.avatar_url : m?.avatar_url) ?? null} name={name} size={mode === 'strip' ? 46 : mode === 'focus' ? 90 : 96} frame={mine ? me.frame : m?.frame} />}
         <div className="vtile-label">
           {p?.deafened ? <Icon name="headphonesoff" size={13} /> : p?.muted ? <Icon name="micoff" size={13} /> : null}
@@ -332,6 +346,7 @@ export default function VoiceRoom({ server, channel, me, members, onChanged, sta
                     ? <button className="vbtn rec" title="Arrêter le clip" onClick={stopClip}><Icon name="stop" size={20} /></button>
                     : <button className="vbtn" title="Clip : enregistre jusqu'à 60 s de ton écran (ou caméra) + les voix" onClick={startClip}><Icon name="record" size={22} /></button>
                 )}
+                {v.replay && perms.create_clips && <button className="vbtn" title="Sauver les 30 dernières secondes en clip (Ctrl+Maj+K)" onClick={saveReplay}><Icon name="clip" size={22} /></button>}
                 {perms.use_soundboard && <button className={'vbtn' + (board ? ' on' : '')} title="Soundboard" onClick={() => setBoard(!board)}><Icon name="volume" size={22} /></button>}
                 <button className="vbtn leave" title="Quitter le vocal" onClick={() => void leaveVoice()}><Icon name="phoneoff" size={22} /></button>
               </>
