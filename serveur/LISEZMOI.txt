@@ -142,3 +142,33 @@ Ce que le serveur sait faire en plus :
 - Page d'état publique : http://ADRESSE:PORT/status (qui est en ligne, version, dernière sauvegarde).
 - Anti-spam : environ 6 messages par 5 secondes et par personne (réglable par serveur).
 - Les anciens clients continuent de fonctionner avec le nouveau serveur, mais ne verront pas les nouveautés : reconstruis les applis (PC et Android).
+
+=====================================================================
+ADRESSE ET CODE FIXES (plus rien à taper pour tes amis)
+=====================================================================
+Pourquoi l'adresse change : le tunnel gratuit « lancer-serveur-avec-tunnel.bat » donne une adresse au hasard (xxxx.trycloudflare.com)
+à chaque démarrage. Pour une adresse qui ne change JAMAIS, il faut un tunnel « nommé ». Deux solutions :
+
+ A) CLOUDFLARE + un nom de domaine à toi (le plus solide, sans limite de débit connue ; un domaine coûte quelques euros par an)
+    1. Crée un compte gratuit sur cloudflare.com et ajoute ton nom de domaine.
+    2. Zero Trust > Networks > Tunnels > Create a tunnel (type Cloudflared). Copie le JETON (une longue suite de caractères).
+    3. Dans l'onglet « Public hostname » du tunnel : sous-domaine monapp, domaine = le tien, service = HTTP, URL = localhost:3000.
+    4. Sur le PC du serveur : node outils/adresse-fixe.js  -> colle l'adresse (https://monapp.tondomaine.fr) et le jeton.
+    5. Lance lancer-serveur.bat : le tunnel démarre tout seul, avec la même adresse à chaque fois.
+ B) TAILSCALE FUNNEL (gratuit, sans domaine) : installe Tailscale sur le PC du serveur, active HTTPS + Funnel dans la console
+    Tailscale, puis lance « tailscale funnel --bg 3000 ». L'adresse ressemble à https://nom-du-pc.xxxx.ts.net.
+    Ensuite : node outils/adresse-fixe.js  -> colle cette adresse (laisse le jeton vide). Attention : Tailscale limite le débit
+    du Funnel (sans dire de chiffres) ; pour un petit groupe d'amis ça devrait aller, pour du vocal intense c'est moins sûr.
+    (Je n'ai pas pu tester Tailscale ici : suis la doc officielle tailscale.com/kb/1223/funnel.)
+ (ngrok gratuit est déconseillé : 1 Go de transfert par mois seulement.)
+
+Le code d'inscription est déjà permanent : il est dans data/config.json (« codeInscription ») et ne change pas tant que ce fichier
+reste. L'outil « node outils/adresse-fixe.js » permet aussi de le choisir toi-même.
+
+CÔTÉ APPLI (à faire une fois) : ouvre src/lib/defaults.ts (sur GitHub, bouton crayon) et mets :
+    export const DEFAULT_SERVER: string = 'https://monapp.tondomaine.fr'
+    export const DEFAULT_SIGNUP_CODE: string = 'TONCODE'
+puis valide : GitHub reconstruit l'.exe et l'.apk. Dans cette version, les champs « Adresse du serveur » et « Code d'inscription »
+disparaissent. La connexion Google utilise aussi le code tout seule.
+ATTENTION : l'adresse et le code sont alors écrits dans l'appli : toute personne qui l'a peut créer un compte.
+Si tu changes un jour d'adresse, il faudra reconstruire l'appli (les anciennes ne la trouveront plus).

@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './lib/auth'
+import { serverLocked } from './lib/api'
 import Login from './pages/Login'
 import Signup from './pages/Signup'
 import Home from './pages/Home'
@@ -22,7 +23,7 @@ export default function App() {
             Le serveur ne répond pas. Vérifie qu&apos;il est lancé sur le PC de l&apos;hôte, puis réessaie.
           </p>
           <button className="full" onClick={retry}>Réessayer</button>
-          <button className="full ghost" onClick={() => void logout()}>Changer de serveur</button>
+          {!serverLocked && <button className="full ghost" onClick={() => void logout()}>Changer de serveur</button>}
         </div>
       </div>
     )

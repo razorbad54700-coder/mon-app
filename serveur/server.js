@@ -991,22 +991,22 @@ setInterval(() => {
   for (const [k, v] of googleStates) if (v.expires < Date.now()) googleStates.delete(k)
 }, 60000)
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
-function googlePage(state) {
+function googlePage(state, hasCode = false) {
   return `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MonApp — Connexion Google</title>
 <style>body{font-family:system-ui,sans-serif;background:#0b0b14;color:#f2f3f5;display:grid;place-items:center;min-height:100vh;margin:0}
 .c{background:#14142a;padding:28px;border-radius:16px;max-width:380px;width:92%;text-align:center}input{width:100%;padding:10px;border-radius:8px;border:1px solid #333;background:#0d0d1f;color:#fff;margin:8px 0;box-sizing:border-box}
 #msg{margin-top:14px;font-size:14px}</style>
 <div class="c"><h2>Connexion avec Google</h2>
-<p style="color:#9a9cb5;font-size:14px">Première connexion ? Entre le code d'inscription du serveur (sinon laisse vide).</p>
-<input id="code" placeholder="Code d'inscription" autocapitalize="characters">
+${hasCode ? '<input id="code" type="hidden" value="">' : `<p style="color:#9a9cb5;font-size:14px">Première connexion ? Entre le code d'inscription du serveur (sinon laisse vide).</p>
+<input id="code" placeholder="Code d'inscription" autocapitalize="characters">`}
 <div id="g" style="display:flex;justify-content:center;margin-top:10px"></div><div id="msg"></div></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 window.onload=function(){var t=setInterval(function(){if(!window.google||!google.accounts)return;clearInterval(t);
 google.accounts.id.initialize({client_id:${JSON.stringify(config.googleClientId || '')},callback:async function(r){
 var m=document.getElementById('msg');m.textContent='Vérification…';
-try{var res=await fetch('/api/google/complete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({state:${JSON.stringify(state)},credential:r.credential,signupCode:document.getElementById('code').value})});
+try{var res=await fetch('/api/google/complete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({state:${JSON.stringify(state)},credential:r.credential,signupCode:document.getElementById('code').value||''})});
 var j=await res.json();m.textContent=res.ok?'✅ Connecté ! Tu peux fermer cette page et retourner dans MonApp.':('❌ '+(j.error||'Erreur'));}catch(e){m.textContent='❌ Serveur injoignable'}}});
 google.accounts.id.renderButton(document.getElementById('g'),{theme:'filled_blue',size:'large',text:'continue_with',locale:'fr'});},300)}
 </script></html>`
@@ -1156,7 +1156,9 @@ async function latestRelease() {
 
 // ---------- Tunnel https (Cloudflare « quick tunnel », sans compte) ----------
 const tunnel = { url: null, status: 'off', proc: null }
-const TUNNEL_MODE = process.env.MONAPP_TUNNEL || config.tunnel || ''
+const TUNNEL_MODE = process.env.MONAPP_TUNNEL || config.tunnel || (config.tunnelToken ? 'cloudflare' : '')
+// Adresse fixe : celle de config.json (« adressePublique ») sinon celle du tunnel temporaire
+const publicUrl = () => (config.adressePublique ? String(config.adressePublique).replace(/\/+$/, '') : tunnel.url)
 function downloadFile(url, dest, hops = 0) {
   return new Promise((resolve, reject) => {
     if (hops > 6) return reject(new Error('trop de redirections'))
@@ -1202,11 +1204,18 @@ async function startTunnel() {
     console.log(`  Tunnel : échec — ${e.message}`)
     return
   }
-  const args = ['tunnel', '--url', `http://localhost:${PORT}`, '--no-autoupdate', ...(config.tunnelArgs || [])]
+  // Tunnel « nommé » (adresse qui ne change jamais) : on fournit le jeton Cloudflare ; sinon tunnel temporaire
+  const named = Boolean(config.tunnelToken)
+  const args = named
+    ? ['tunnel', '--no-autoupdate', 'run', '--token', String(config.tunnelToken), ...(config.tunnelArgs || [])]
+    : ['tunnel', '--url', `http://localhost:${PORT}`, '--no-autoupdate', ...(config.tunnelArgs || [])]
   const proc = require('child_process').spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
   tunnel.proc = proc
   const onData = (buf) => {
-    const m = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i.exec(buf.toString())
+    const txt = buf.toString()
+    const m = named
+      ? (/Registered tunnel connection/i.test(txt) && config.adressePublique ? [publicUrl()] : null)
+      : /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i.exec(txt)
     if (m && tunnel.url !== m[0]) {
       tunnel.url = m[0]
       tunnel.status = 'up'
@@ -1217,7 +1226,7 @@ async function startTunnel() {
       console.log(`  Adresse à donner à tes amis : ${m[0]}`)
       console.log(`  Code d'inscription          : ${config.codeInscription || '(aucun)'}`)
       console.log(webReady() ? '  Ils peuvent aussi ouvrir cette adresse dans leur navigateur.' : "  (Ajoute l'appli web dans serveur/web pour qu'ils l'ouvrent dans un navigateur.)")
-      console.log('  Cette adresse change à chaque redémarrage du tunnel.')
+      console.log(named ? '  Cette adresse est fixe : elle ne change jamais.' : '  Cette adresse change à chaque redémarrage du tunnel (voir LISEZMOI.txt pour une adresse fixe).')
       console.log('  ===============================================')
     }
   }
@@ -1251,7 +1260,7 @@ async function route(req, res) {
 
   // ===== Public =====
   if (p === '/api/ping' && method === 'GET')
-    return send(res, 200, { ok: true, app: 'MonApp', version: 13, signupCode: Boolean(config.codeInscription), google: Boolean(config.googleClientId), web: Boolean(webReady()), publicUrl: tunnel.url })
+    return send(res, 200, { ok: true, app: 'MonApp', version: 13, signupCode: Boolean(config.codeInscription), google: Boolean(config.googleClientId), web: Boolean(webReady()), publicUrl: publicUrl() })
   if (p === '/api/update' && method === 'GET') return send(res, 200, await latestRelease())
   // Feuille de style des cosmétiques (générée par le serveur, mise en cache par ETag)
   if (p === '/api/cosmetics.css' && (method === 'GET' || method === 'HEAD')) {
@@ -1289,7 +1298,7 @@ async function route(req, res) {
   if (p === '/google' && method === 'GET') {
     const st = googleStates.get(url.searchParams.get('state') || '')
     if (!config.googleClientId || !st) return send(res, 404, '<p>Lien expiré ou Google non configuré.</p>', { 'Content-Type': 'text/html; charset=utf-8' })
-    return send(res, 200, googlePage(url.searchParams.get('state')), { 'Content-Type': 'text/html; charset=utf-8', 'Referrer-Policy': 'no-referrer' })
+    return send(res, 200, googlePage(url.searchParams.get('state'), Boolean(st.signupCode)), { 'Content-Type': 'text/html; charset=utf-8', 'Referrer-Policy': 'no-referrer' })
   }
 
   if (p === '/api/google/start' && method === 'POST') {
@@ -1297,8 +1306,9 @@ async function route(req, res) {
     limit(req)
     let userId = null
     if (/^Bearer /.test(req.headers.authorization || '')) userId = authUser(req).user.id // liaison d'un compte existant
+    const sb = await readBody(req).catch(() => ({}))
     const state = crypto.randomBytes(24).toString('hex')
-    googleStates.set(state, { userId, result: null, expires: Date.now() + 5 * 60 * 1000 })
+    googleStates.set(state, { userId, result: null, expires: Date.now() + 5 * 60 * 1000, signupCode: String(sb.signupCode || '').slice(0, 40) })
     return send(res, 200, { state })
   }
 
@@ -1318,7 +1328,7 @@ async function route(req, res) {
     }
     let u = Object.values(db.users).find((x) => x.google && x.google.sub === info.sub)
     if (!u) {
-      if (config.codeInscription && String(b.signupCode || '').trim().toUpperCase() !== String(config.codeInscription).toUpperCase())
+      if (config.codeInscription && String(st.signupCode || b.signupCode || '').trim().toUpperCase() !== String(config.codeInscription).toUpperCase())
         throw new HttpError(403, "Première connexion : le code d'inscription du serveur est nécessaire.")
       let base = String(info.given_name || info.name || String(info.email).split('@')[0] || 'Joueur').normalize('NFC')
       base = [...base].filter((ch) => !INVISIBLE.test(ch)).join('').trim().slice(0, 28) || 'Joueur'
@@ -3118,7 +3128,8 @@ server.listen(PORT, () => {
   console.log(`  Code d'inscription : ${config.codeInscription || '(aucun)'}`)
   console.log(`  Adresse locale  : http://localhost:${PORT}`)
   console.log(`  Appli web       : ${webReady() ? 'oui (dossier web)' : 'non (dossier serveur/web vide)'}`)
-  console.log(`  Accès à distance: ${TUNNEL_MODE === 'cloudflare' ? 'tunnel en cours de démarrage…' : 'désactivé (utilise lancer-serveur-avec-tunnel.bat)'}`)
+  if (config.adressePublique) console.log(`  Adresse publique FIXE : ${publicUrl()}`)
+  console.log(`  Accès à distance: ${TUNNEL_MODE === 'cloudflare' ? 'tunnel en cours de démarrage…' : config.adressePublique ? 'adresse fixe configurée (tunnel Tailscale / box / autre)' : 'désactivé (utilise lancer-serveur-avec-tunnel.bat)'}`)
   console.log('  Laisse cette fenêtre ouverte. Ctrl+C pour arrêter.')
   console.log('==============================================')
   if (TUNNEL_MODE === 'cloudflare') void startTunnel()

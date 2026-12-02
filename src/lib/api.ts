@@ -126,6 +126,8 @@ export type ServerInfo = {
 }
 export type DiscoverEntry = { id: string; name: string; description: string; icon_url: string | null; memberCount: number; joined: boolean }
 
+import { DEFAULT_SERVER, DEFAULT_SIGNUP_CODE } from './defaults'
+
 const K_SERVER = 'monapp.server'
 const K_TOKEN = 'monapp.token'
 
@@ -159,12 +161,15 @@ export function normalizeAddress(input: string): string {
 
 // Quand l'appli est ouverte depuis le serveur lui-même (navigateur), on utilise automatiquement son adresse
 const hosted = typeof window !== 'undefined' && (window as unknown as { __MONAPP_HOSTED__?: boolean }).__MONAPP_HOSTED__ === true
-let base = read(K_SERVER) || (hosted ? window.location.origin : '')
+// Adresse fixée dans defaults.ts : elle passe avant tout le reste (plus rien à saisir)
+export const serverLocked = Boolean(DEFAULT_SERVER)
+export const fixedSignupCode = DEFAULT_SIGNUP_CODE.trim()
+let base = (serverLocked ? normalizeAddress(DEFAULT_SERVER) : '') || read(K_SERVER) || (hosted ? window.location.origin : '')
 if (hosted && base !== window.location.origin) base = window.location.origin
 export const isHosted = hosted
 export const getServerAddress = () => base
 export function setServerAddress(address: string) {
-  base = normalizeAddress(address)
+  base = serverLocked ? normalizeAddress(DEFAULT_SERVER) : normalizeAddress(address)
   write(K_SERVER, base)
 }
 
@@ -495,7 +500,7 @@ export const googleStatus = () => call<{ linked: boolean; email: string | null; 
 export const googleUnlink = () => call('DELETE', '/me/google')
 // Ouvre la page Google du serveur dans le navigateur, puis attend le résultat
 export async function googleFlow(opts: { link?: boolean; onWait?: () => void } = {}): Promise<{ token?: string; linked?: boolean }> {
-  const { state } = await call<{ state: string }>('POST', '/google/start', undefined, Boolean(opts.link))
+  const { state } = await call<{ state: string }>('POST', '/google/start', fixedSignupCode ? { signupCode: fixedSignupCode } : undefined, Boolean(opts.link))
   window.open(`${base}/google?state=${state}`, '_blank')
   opts.onWait?.()
   const end = Date.now() + 5 * 60 * 1000

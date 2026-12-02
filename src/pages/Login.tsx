@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
-import { getServerAddress, googleFlow, ping, setServerAddress } from '../lib/api'
+import { getServerAddress, googleFlow, ping, serverLocked, setServerAddress } from '../lib/api'
 
 export default function Login() {
   const { login, retry } = useAuth()
@@ -45,8 +45,12 @@ export default function Login() {
     <div className="center">
       <form className="card" onSubmit={onSubmit}>
         <h1>Content de te revoir !</h1>
-        <label>Adresse du serveur</label>
-        <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="http://localhost:3000" required autoCapitalize="none" autoCorrect="off" />
+        {!serverLocked && (
+          <>
+            <label>Adresse du serveur</label>
+            <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="http://localhost:3000" required autoCapitalize="none" autoCorrect="off" />
+          </>
+        )}
         <label>Pseudo</label>
         <input value={username} onChange={(e) => setUsername(e.target.value)} required autoComplete="username" />
         <label>Mot de passe</label>

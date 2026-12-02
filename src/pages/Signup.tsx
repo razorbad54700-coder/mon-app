@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
-import { getServerAddress, setServerAddress } from '../lib/api'
+import { fixedSignupCode, getServerAddress, serverLocked, setServerAddress } from '../lib/api'
 
 export default function Signup() {
   const { register } = useAuth()
@@ -20,7 +20,7 @@ export default function Signup() {
     setLoading(true)
     try {
       setServerAddress(address)
-      await register(username, password, signupCode)
+      await register(username, password, fixedSignupCode || signupCode)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur')
       setLoading(false)
@@ -31,10 +31,18 @@ export default function Signup() {
     <div className="center">
       <form className="card" onSubmit={onSubmit}>
         <h1>Créer un compte</h1>
-        <label>Adresse du serveur</label>
-        <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="http://localhost:3000" required autoCapitalize="none" autoCorrect="off" />
-        <label>Code d&apos;inscription (donné par l&apos;hôte du serveur)</label>
-        <input value={signupCode} onChange={(e) => setSignupCode(e.target.value)} autoCapitalize="characters" />
+        {!serverLocked && (
+          <>
+            <label>Adresse du serveur</label>
+            <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="http://localhost:3000" required autoCapitalize="none" autoCorrect="off" />
+          </>
+        )}
+        {!fixedSignupCode && (
+          <>
+            <label>Code d&apos;inscription (donné par l&apos;hôte du serveur)</label>
+            <input value={signupCode} onChange={(e) => setSignupCode(e.target.value)} autoCapitalize="characters" />
+          </>
+        )}
         <label>Pseudo</label>
         <input value={username} onChange={(e) => setUsername(e.target.value)} maxLength={32} required autoComplete="username" />
         <label>Mot de passe (6 caractères min.)</label>

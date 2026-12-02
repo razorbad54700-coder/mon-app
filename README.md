@@ -106,3 +106,7 @@ Tout ce qui figurait dans la liste d'idées, sauf ce qui est impossible ici (voi
 - **Confort** : **Ctrl+K** (aller à un salon / un ami, Maj+Entrée = chercher dans les messages), **Alt+↑/↓** (salon précédent/suivant), **comptes multiples** (menu du profil : « Passer sur… », « Ajouter un compte »), webhooks pour les bots.
 - **Limites assumées** : pas de paiement par carte (Stripe), pas de chiffrement de bout en bout, pas de SFU pour les gros appels, pas de suppression de bruit par IA, pas de thème clair ni de traduction complète de l'interface, pas de mise à jour automatique du serveur. Le push-to-talk ne marche que fenêtre au premier plan ; l'overlay ne s'affiche pas sur un jeu en plein écran « exclusif ». Traduction (MyMemory) et aperçus de liens ont besoin d'internet côté serveur.
 - Le code Electron/overlay/clips/messages vocaux n'a pu être vérifié que par syntaxe et typage ici (pas d'exécution réelle) : à tester sur ton PC.
+
+## Phase 13.1 — Adresse et code fixes
+- `src/lib/defaults.ts` : `DEFAULT_SERVER` et `DEFAULT_SIGNUP_CODE`. Remplis, ils masquent les champs « Adresse du serveur » / « Code d'inscription » (connexion, inscription, Google) et sont imposés à l'appli.
+- Serveur : `adressePublique` et `tunnelToken` dans `data/config.json` (tunnel Cloudflare **nommé** = adresse permanente) ; l'outil `serveur/outils/adresse-fixe.js` les règle. L'adresse est annoncée par `/api/ping` (`publicUrl`). Sans ces réglages, le tunnel gratuit reste temporaire. Voir `serveur/LISEZMOI.txt`.
