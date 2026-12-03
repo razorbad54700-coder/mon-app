@@ -3017,7 +3017,7 @@ function cleanChannelName(v) {
 // ---------- Extras (v0.14) : voir extras.js ----------
 let EX = null
 EX = require('./extras.js')({
-  db, msgs, config, DATA_DIR, IMG_DIR, CLIP_DIR, SOUND_DIR, BOUTIQUE, VERSION: '0.14.0',
+  db, msgs, config, DATA_DIR, IMG_DIR, CLIP_DIR, SOUND_DIR, BOUTIQUE, VERSION: '0.14.1',
   send, readBody, readRaw, HttpError, bad, forbidden, uid, freeText, name,
   saveNow, save, saveMsgs, clients, voice, serverOfChannel, eco, earn, notify, today, SHOP, SHOP_BY, ecoView, checkBadges, FOUNDER_ID,
   pub, serverFor, findChannelServer, channelOf, canSee, need, audit, broadcast, push, msgView, pushMessage, removeMessageFiles,

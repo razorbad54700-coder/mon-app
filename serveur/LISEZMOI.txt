@@ -172,3 +172,10 @@ puis valide : GitHub reconstruit l'.exe et l'.apk. Dans cette version, les champ
 disparaissent. La connexion Google utilise aussi le code tout seule.
 ATTENTION : l'adresse et le code sont alors écrits dans l'appli : toute personne qui l'a peut créer un compte.
 Si tu changes un jour d'adresse, il faudra reconstruire l'appli (les anciennes ne la trouveront plus).
+
+CORRECTIFS v0.14.1
+- Appels : plus de silence (porte de bruit sécurisée, lecture audio relancée au premier clic).
+- Partage d'écran : le spectateur voit maintenant l'écran même si le flux arrive avant l'annonce.
+- Animations de profil : ne dépendent plus du réglage Windows « animations » (seul Profil > Apparence > Réduire les animations compte).
+- Bouton « Invite tes amis » : copie fiable.
+- A recopier sur ton PC pour le serveur : server.js et boutique.js (puis relance).

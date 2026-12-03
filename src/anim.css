@@ -63,10 +63,6 @@
 button.iconbtn.on { color: var(--neon-red); }
 
 /* ---------- Accessibilité ---------- */
-@media (prefers-reduced-motion: reduce) {
-  .ai-gear, .ai-gear.spin, .ai-hs *, .ai-mic *, .ai-burst, .ai-burst::before, .ai-burst i { animation: none !important; transition: none !important; }
-  .ai-burst { display: none; }
-}
 html[data-motion="reduced"] .ai-gear, html[data-motion="reduced"] .ai-gear.spin, html[data-motion="reduced"] .ai-hs *, html[data-motion="reduced"] .ai-mic *, html[data-motion="reduced"] .ai-burst { animation: none !important; transition: none !important; }
 html[data-motion="reduced"] .ai-burst { display: none; }
 
@@ -79,4 +75,4 @@ html[data-motion="reduced"] .ai-burst { display: none; }
 .sigbars.none i { animation: sigWait 1.2s ease-in-out infinite; }
 .sigbars.none i:nth-child(2) { animation-delay: 0.15s; } .sigbars.none i:nth-child(3) { animation-delay: 0.3s; } .sigbars.none i:nth-child(4) { animation-delay: 0.45s; }
 @keyframes sigWait { 50% { background: rgba(255, 255, 255, 0.45); } }
-@media (prefers-reduced-motion: reduce) { .sigbars.none i { animation: none; } }
+html[data-motion="reduced"] .sigbars.none i { animation: none; }

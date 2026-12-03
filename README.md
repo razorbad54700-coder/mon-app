@@ -110,3 +110,10 @@ Tout ce qui figurait dans la liste d'idées, sauf ce qui est impossible ici (voi
 ## Phase 13.1 — Adresse et code fixes
 - `src/lib/defaults.ts` : `DEFAULT_SERVER` et `DEFAULT_SIGNUP_CODE`. Remplis, ils masquent les champs « Adresse du serveur » / « Code d'inscription » (connexion, inscription, Google) et sont imposés à l'appli.
 - Serveur : `adressePublique` et `tunnelToken` dans `data/config.json` (tunnel Cloudflare **nommé** = adresse permanente) ; l'outil `serveur/outils/adresse-fixe.js` les règle. L'adresse est annoncée par `/api/ping` (`publicUrl`). Sans ces réglages, le tunnel gratuit reste temporaire. Voir `serveur/LISEZMOI.txt`.
+
+## Phase 13.2 — Correctifs v0.14.1 (appels, partage d'écran, animations, invitation)
+- **Plus de son dans les appels** : la porte de bruit pouvait envoyer du silence si le moteur audio du navigateur restait « suspendu » (lecture automatique bloquée). Elle se relance maintenant toute seule (au démarrage, à chaque changement d'état, au premier clic/touche) et, si elle ne démarre pas, l'appli utilise le micro brut. Son métronome tourne dans un Worker (plus de voix hachée quand la fenêtre est en arrière-plan). Les voix des autres sont relancées au premier clic si le système les a bloquées. Electron : `autoplayPolicy: 'no-user-gesture-required'`.
+- **Partage d'écran invisible pour les spectateurs** : le flux d'écran pouvait arriver avant l'annonce du serveur et être rangé avec la voix. Le second flux vidéo reçu est maintenant reconnu comme partage d'écran sans attendre.
+- **Animations de profil absentes (compte fondateur)** : les règles `prefers-reduced-motion` (Windows « animations désactivées ») coupaient toutes les animations des cosmétiques. Seul le réglage de l'appli (Profil → Apparence → Réduire les animations) décide désormais ; les anciens serveurs sont aussi neutralisés côté client (`lib/cosmetics.ts`). `serveur/boutique.js` modifié : à recopier.
+- **Bouton « Invite tes amis »** : copie fiable (`lib/clipboard.ts`, secours `execCommand`, puis fenêtre de copie manuelle).
+- Serveur : seul `boutique.js` (et `server.js` pour le numéro de version) change ; recopie-les puis relance.

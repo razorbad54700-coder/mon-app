@@ -304,7 +304,6 @@ const KEYFRAMES = `
 @keyframes czGrid{from{background-position:0 0,0 0,0 0}to{background-position:26px 26px,26px 26px,0 0}}
 @keyframes czGlitter{from{background-position:0 0,0 0,0 0,0 0,0 0}to{background-position:0 -120px,-140px -120px,140px -120px,0 -120px,0 0}}
 @keyframes czRipple{from{background-position:0% 100%}to{background-position:100% 0%}}
-@media (prefers-reduced-motion:reduce){[class*=" nx_"],[class*=" bn_"],[class*=" fr_"],[class*=" fr_"] img,[class*=" fr_"] .ph,[class*=" fr_"]::before,[class*=" fr_"]::after{animation:none !important}}
 html[data-motion="reduced"] [class*=" nx_"],html[data-motion="reduced"] [class*=" bn_"],html[data-motion="reduced"] [class*=" fr_"],html[data-motion="reduced"] [class*=" fr_"] img,html[data-motion="reduced"] [class*=" fr_"] .ph,html[data-motion="reduced"] [class*=" fr_"]::before,html[data-motion="reduced"] [class*=" fr_"]::after{animation:none !important}
 `
 
@@ -314,7 +313,6 @@ const TITLE_CSS = `
 .title-tag[data-r="epic"]{background:linear-gradient(90deg,#7c4dff44,#d500f944);color:#e5d1ff;box-shadow:0 0 0 1px #b388ff88 inset,0 0 8px #7c4dff66}
 .title-tag[data-r="legendary"]{background:linear-gradient(110deg,#ff910044,#ffd54a44,#ff910044) 0 0/250% 100%;color:#fff1c2;box-shadow:0 0 0 1px #ffd54aaa inset,0 0 10px #ffb30088;animation:czSlide2 4s linear infinite}
 .title-tag[data-r="mythic"]{background:linear-gradient(110deg,#ff1744aa,#7c4dffaa,#00e5ffaa,#ff1744aa) 0 0/300% 100%;color:#fff;text-shadow:0 0 6px #000a;box-shadow:0 0 0 1px #fff8 inset,0 0 14px #b388ffaa;animation:czSlide3 3s linear infinite}
-@media (prefers-reduced-motion:reduce){.title-tag{animation:none !important}}
 html[data-motion="reduced"] .title-tag{animation:none !important}
 `
 
@@ -345,7 +343,7 @@ function buildCss(items) {
     if (f.css()) out.push(`${S}{${f.css()}}`)
     if (f.extra) out.push(f.extra(S))
   }
-  out.push('@media (prefers-reduced-motion:reduce){.pfx,.pfx::before,.pfx::after{animation:none !important}}')
+  out.push('html[data-motion="reduced"] .pfx,html[data-motion="reduced"] .pfx::before,html[data-motion="reduced"] .pfx::after{animation:none !important}')
   // Variables de couleur de chaque objet généré
   for (const it of items) {
     if (!it.gen || !it.pal) continue

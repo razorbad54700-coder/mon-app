@@ -173,7 +173,7 @@ function playRemote(id: string, stream: MediaStream) {
   if (a.srcObject !== stream) a.srcObject = stream
   a.muted = state.deafened
   a.volume = volFor(id)
-  void a.play().catch(() => {})
+  void a.play().catch(() => setTimeout(unlockAudio, 800))
   replayAdd(stream)
 }
 // Volume réel d'une personne = volume général × réglage perso (la clé peut être « id » ou « id:quelquechose »)
@@ -199,10 +199,21 @@ export function applyVolume() {
   })
 }
 
+// Si le système a bloqué la lecture automatique, le premier clic / la première touche relance le son des autres.
+function unlockAudio() {
+  audios.forEach((a) => { if (a.srcObject && a.paused) void a.play().catch(() => undefined) })
+  if (audioCtx && audioCtx.state === 'suspended') void audioCtx.resume().catch(() => undefined)
+}
+if (typeof window !== 'undefined') for (const g of ['pointerdown', 'keydown', 'touchstart']) window.addEventListener(g, unlockAudio, true)
+
 // Range les flux reçus d'une personne : voix/caméra d'un côté, partage d'écran de l'autre
 function reclassify(id: string) {
-  const known = screenIds.get(id) ?? new Set<string>()
+  const known = new Set(screenIds.get(id) ?? [])
   const live = [...(remote.get(id)?.values() ?? [])].filter((st) => st.getTracks().length > 0)
+  // Le flux d'écran est annoncé par le serveur (screenStreamId), mais il peut arriver AVANT cette annonce.
+  // Dans ce cas : le premier flux reçu est la voix/caméra, le suivant qui porte de la vidéo est forcément le partage.
+  const unknown = live.filter((st) => !known.has(st.id))
+  if (unknown.length > 1) for (const st of unknown.slice(1)) if (st.getVideoTracks().length) known.add(st.id)
   const main = live.find((st) => !known.has(st.id))
   const screen = live.find((st) => known.has(st.id))
   const streams = { ...state.streams }
@@ -416,7 +427,12 @@ export async function joinVoice(channelId: string, userId: string) {
       if (pr.micId) audio.deviceId = { ideal: pr.micId }
       const mic = await navigator.mediaDevices.getUserMedia({ audio })
       const rawTrack = mic.getAudioTracks()[0]
-      const gate = pr.noiseGate ? createNoiseGate(rawTrack, () => getPrefs().gateThreshold) : null
+      let gate = pr.noiseGate ? createNoiseGate(rawTrack, () => getPrefs().gateThreshold) : null
+      // Sécurité : si le moteur audio de la porte ne démarre pas, elle enverrait du silence → on prend le micro brut.
+      if (gate && !(await gate.ready)) {
+        gate.stop(true)
+        gate = null
+      }
       micGate = gate
       local.addTrack(gate ? gate.track : rawTrack)
     } catch {

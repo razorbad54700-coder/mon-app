@@ -43,8 +43,10 @@ export default function Login() {
 
   return (
     <div className="center">
-      <form className="card" onSubmit={onSubmit}>
+      <form className="card auth-card" onSubmit={onSubmit}>
+        <div className="brand"><span className="brand-mark" aria-hidden="true">M</span><span className="brand-name">MonApp</span></div>
         <h1>Content de te revoir !</h1>
+        <p className="muted lead">Connecte-toi pour retrouver tes amis.</p>
         {!serverLocked && (
           <>
             <label>Adresse du serveur</label>

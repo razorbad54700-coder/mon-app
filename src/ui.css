@@ -452,7 +452,6 @@ input:focus, textarea:focus, select:focus { box-shadow: inset 0 0 0 1px var(--ac
 .rail-btn.admin-btn { text-decoration: none; font-size: 22px; background: linear-gradient(135deg, #3a2a00, #6b4a00); box-shadow: 0 0 0 2px #ffd00088, 0 0 16px #ffb00066; animation: godPulse 2.4s ease-in-out infinite; }
 .rail-btn.admin-btn:hover:not(:disabled) { background: linear-gradient(135deg, #ffd000, #ff9500); box-shadow: 0 0 0 2px #fff3a0, 0 0 22px #ffd000aa; }
 @keyframes godPulse { 50% { box-shadow: 0 0 0 2px #ffd000cc, 0 0 24px #ffb000aa; } }
-@media (prefers-reduced-motion: reduce) { .rail-btn.admin-btn, .god-pill { animation: none; } }
 html[data-motion="reduced"] .rail-btn.admin-btn, html[data-motion="reduced"] .god-pill { animation: none; }
 .border-tip { margin: 10px 0; font-size: 13px; color: var(--muted); }
 .border-tip summary { cursor: pointer; color: var(--text2); }

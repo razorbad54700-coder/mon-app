@@ -11,7 +11,12 @@ export const BADGE_EMOJI: Record<string, string> = {
 const KEY = 'monapp_cosmetics_css'
 const ID = 'monapp-cosmetics'
 
-function inject(css: string) {
+// Les anciens serveurs envoient des règles qui coupent les animations dès que Windows a « animations désactivées ».
+// Seul le réglage de l'appli (Profil → Apparence → Réduire les animations) doit décider : on retire ces blocs.
+const stripOsMotion = (css: string) => css.replace(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{(?:[^{}]|\{[^{}]*\})*\}/g, '')
+
+function inject(raw: string) {
+  const css = stripOsMotion(raw)
   let el = document.getElementById(ID) as HTMLStyleElement | null
   if (!el) {
     el = document.createElement('style')

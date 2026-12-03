@@ -12,7 +12,7 @@ import LeaderboardPage from './pages/LeaderboardPage'
 export default function App() {
   const { phase, retry, logout } = useAuth()
 
-  if (phase === 'loading') return <div className="center">Connexion au serveur…</div>
+  if (phase === 'loading') return <div className="center"><div className="splash" role="status"><span className="spinner" aria-hidden="true" />Connexion au serveur…</div></div>
 
   if (phase === 'unreachable')
     return (

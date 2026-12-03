@@ -12,7 +12,7 @@ function createWindow() {
     minHeight: 560,
     backgroundColor: '#0b0f19',
     autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, backgroundThrottling: false, preload: path.join(__dirname, 'preload.cjs') },
+    webPreferences: { contextIsolation: true, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required', preload: path.join(__dirname, 'preload.cjs') },
   })
 
   // Les liens externes s'ouvrent dans le navigateur

@@ -24,6 +24,7 @@ import DesktopBridge from '../components/DesktopBridge'
 import { GearButton, HeadsetIcon, MicIcon } from '../components/AnimIcons'
 import SignalBars from '../components/SignalBars'
 import QuickSwitcher from '../components/QuickSwitcher'
+import { copyText } from '../lib/clipboard'
 import { addAccount, listAccounts, switchTo } from '../lib/accounts'
 
 type View = 'channels' | 'main' | 'members'
@@ -318,13 +319,17 @@ export default function Home() {
     if (!server?.invite) return
     const addr = pub.url ?? api.getServerAddress()
     const text = `Rejoins mon serveur « ${server.name} » sur MonApp !\nAdresse du serveur : ${addr}\nCode d'invitation : ${server.invite}\n` + (pub.web ? "Tu peux ouvrir l'adresse directement dans ton navigateur, ou utiliser l'appli." : "Utilise l'appli MonApp et tape cette adresse.")
-    void navigator.clipboard?.writeText(text).then(() => { setToast('Invitation complète copiée : colle-la dans un message à ton ami ✅'); setTimeout(() => setToast(null), 4000) })
+    void copyText(text).then((ok) => {
+      if (ok) { setToast('Invitation complète copiée : colle-la dans un message à ton ami ✅'); setTimeout(() => setToast(null), 4000) }
+      else window.prompt("La copie automatique est bloquée. Copie ce texte (Ctrl+C) et envoie-le à ton ami :", text)
+    })
   }
   function copyInvite() {
     if (!server?.invite) return
-    void navigator.clipboard?.writeText(server.invite).then(() => {
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
+    const code = server.invite
+    void copyText(code).then((ok) => {
+      if (ok) { setCopied(true); setTimeout(() => setCopied(false), 1500) }
+      else window.prompt("Copie le code d'invitation (Ctrl+C) :", code)
     })
   }
 

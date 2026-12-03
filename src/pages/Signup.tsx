@@ -29,8 +29,10 @@ export default function Signup() {
 
   return (
     <div className="center">
-      <form className="card" onSubmit={onSubmit}>
+      <form className="card auth-card" onSubmit={onSubmit}>
+        <div className="brand"><span className="brand-mark" aria-hidden="true">M</span><span className="brand-name">MonApp</span></div>
         <h1>Créer un compte</h1>
+        <p className="muted lead">Quelques secondes, et tu es dans le vocal.</p>
         {!serverLocked && (
           <>
             <label>Adresse du serveur</label>
