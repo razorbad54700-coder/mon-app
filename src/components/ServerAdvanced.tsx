@@ -61,9 +61,9 @@ export default function ServerAdvanced({
             <div className="muted">Raison : {r.reason}</div>
             {r.status === 'open' ? (
               <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                <button className="small" onClick={() => void run(async () => { await api.handleReport(server.id, r.id, 'delete'); setReports((l) => l.filter((x) => x.id !== r.id)) }, 'Message supprimé ✅')}>Supprimer le message</button>
-                <button className="small ghost" onClick={() => void run(async () => { await api.handleReport(server.id, r.id, 'resolve'); setReports((l) => l.filter((x) => x.id !== r.id)) }, 'Marqué comme résolu ✅')}>Résolu</button>
-                <button className="small ghost" onClick={() => void run(async () => { await api.handleReport(server.id, r.id, 'dismiss'); setReports((l) => l.filter((x) => x.id !== r.id)) }, 'Rejeté ✅')}>Rejeter</button>
+                <button className="small" onClick={() => void run(async () => { await api.handleReport(server.id, r.id, 'delete'); setReports((l) => l.filter((x) => x.id !== r.id)) }, 'Message supprimé')}>Supprimer le message</button>
+                <button className="small ghost" onClick={() => void run(async () => { await api.handleReport(server.id, r.id, 'resolve'); setReports((l) => l.filter((x) => x.id !== r.id)) }, 'Marqué comme résolu')}>Résolu</button>
+                <button className="small ghost" onClick={() => void run(async () => { await api.handleReport(server.id, r.id, 'dismiss'); setReports((l) => l.filter((x) => x.id !== r.id)) }, 'Rejeté')}>Rejeter</button>
               </div>
             ) : <div className="muted">{r.status === 'resolved' ? 'Résolu' : 'Rejeté'}{r.by ? ` par ${r.by}` : ''}</div>}
           </div>
@@ -163,7 +163,7 @@ export default function ServerAdvanced({
         )}
         <div className="row" style={{ marginTop: 14 }}>
           <button onClick={() => void save(['inviteMaxUses', 'inviteExpiresHours', 'maxMembers', 'autoRole', 'joinMessages', 'welcomeChannel', 'joinText'])}>Enregistrer</button>
-          <button className="ghost" onClick={() => void run(() => api.resetInvite(server.id), 'Nouveau code créé ✅')}>Nouveau code (remet les compteurs à 0)</button>
+          <button className="ghost" onClick={() => void run(() => api.resetInvite(server.id), 'Nouveau code créé')}>Nouveau code (remet les compteurs à 0)</button>
         </div>
       </div>
     )

@@ -15,7 +15,7 @@ export default function GamesTab() {
     api.getMyGames().then((r) => { setGames(r.games); setPublic(r.public); setLoaded(true) }).catch((e) => setMsg({ ok: false, text: e instanceof Error ? e.message : 'Erreur' }))
   }, [])
 
-  async function save(next: api.Game[], pub = isPublic, okText = 'Enregistré ✅') {
+  async function save(next: api.Game[], pub = isPublic, okText = 'Enregistré') {
     try {
       const r = await api.saveMyGames(next, pub)
       setGames(r.games)
@@ -29,7 +29,7 @@ export default function GamesTab() {
   }
 
   const shown = games.map((g, i) => ({ g, i })).filter(({ g }) => filter === 'all' || g.status === filter)
-  const patch = (i: number, p: Partial<api.Game>) => void save(games.map((g, j) => (j === i ? { ...g, ...p } : g)), isPublic, 'Enregistré ✅')
+  const patch = (i: number, p: Partial<api.Game>) => void save(games.map((g, j) => (j === i ? { ...g, ...p } : g)), isPublic, 'Enregistré')
 
   return (
     <div>
@@ -51,7 +51,7 @@ export default function GamesTab() {
           <input type="number" min={0} max={99999} placeholder="Heures" value={draft.hours || ''} onChange={(e) => setDraft({ ...draft, hours: Number(e.target.value) })} />
         </div>
         <input style={{ marginTop: 8 }} placeholder="Note perso (facultatif)" maxLength={120} value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
-        <button className="full" disabled={!draft.name.trim() || !loaded} onClick={async () => { if (await save([...games, { ...draft, name: draft.name.trim() }], isPublic, 'Jeu ajouté ✅')) setDraft(blank) }}>+ Ajouter à ma collection</button>
+        <button className="full" disabled={!draft.name.trim() || !loaded} onClick={async () => { if (await save([...games, { ...draft, name: draft.name.trim() }], isPublic, 'Jeu ajouté')) setDraft(blank) }}>+ Ajouter à ma collection</button>
       </div>
 
       <div className="tabs">

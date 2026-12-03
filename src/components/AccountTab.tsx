@@ -19,7 +19,7 @@ export default function AccountTab() {
       {!enabled && <p className="muted">Le propriétaire du serveur n&apos;a pas activé Google (voir serveur/LISEZMOI.txt).</p>}
       {st?.linked ? (
         <>
-          <p>✅ Lié à <b>{st.email}</b></p>
+          <p>Lié à <b>{st.email}</b></p>
           {st.googleOnly
             ? <p className="muted">Ce compte a été créé avec Google et n&apos;a pas de mot de passe.</p>
             : <button className="danger" onClick={async () => { try { await api.googleUnlink(); setMsg({ ok: true, text: 'Google délié.' }); load() } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : 'Erreur' }) } }}>Délier Google</button>}
@@ -29,7 +29,7 @@ export default function AccountTab() {
           <button disabled={busy} onClick={async () => {
             setBusy(true)
             setMsg({ ok: true, text: "Une page Google s'est ouverte dans ton navigateur : connecte-toi puis reviens ici…" })
-            try { await api.googleFlow({ link: true }); setMsg({ ok: true, text: 'Compte Google lié ✅' }); load() } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : 'Erreur' }) }
+            try { await api.googleFlow({ link: true }); setMsg({ ok: true, text: 'Compte Google lié' }); load() } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : 'Erreur' }) }
             setBusy(false)
           }}>🔵 Lier mon compte Google</button>
         )

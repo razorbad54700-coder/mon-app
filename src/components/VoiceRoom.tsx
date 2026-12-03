@@ -361,7 +361,7 @@ export default function VoiceRoom({ server, channel, me, members, onChanged, sta
       </div>
 
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
-      {report && <ReportModal name={report.name} onClose={() => setReport(null)} onSend={async (reason) => { try { await api.reportStream(report.userId, reason); setClipMsg('Signalement envoyé, merci ✅') } catch (e) { setClipMsg(e instanceof Error ? e.message : 'Erreur') } }} />}
+      {report && <ReportModal name={report.name} onClose={() => setReport(null)} onSend={async (reason) => { try { await api.reportStream(report.userId, reason); setClipMsg('Signalement envoyé, merci') } catch (e) { setClipMsg(e instanceof Error ? e.message : 'Erreur') } }} />}
       {invite && <InviteVoiceModal server={server} channel={channel} me={me} members={members} inVoice={list.map((p) => p.userId)} onClose={() => setInvite(false)} />}
       {picker && <ScreenPicker onClose={() => setPicker(false)} onPick={async (id, name) => { await desktop()?.setSource(id); setStreamName(name); setPicker(false); void startScreen() }} />}
       {v.clip && (

@@ -34,7 +34,7 @@ export default function InviteVoiceModal({ server, channel, me, members, inVoice
   async function invite(r: Row) {
     try {
       const res = await api.inviteToVoice(r.id, channel.id)
-      setDone((d) => ({ ...d, [r.id]: res.moved ? 'Emmené ✅' : 'Invité ✅' }))
+      setDone((d) => ({ ...d, [r.id]: res.moved ? 'Emmené' : 'Invité' }))
       setErr(null)
     } catch (e) { setErr(e instanceof Error ? e.message : 'Erreur') }
   }

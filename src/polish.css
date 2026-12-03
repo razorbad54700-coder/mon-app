@@ -209,6 +209,39 @@ button.chip.mine { background: rgba(88, 101, 242, .22); box-shadow: inset 0 0 0 
   .voice-controls .vbtn.leave { width: 50px; margin-left: 4px; }
 }
 
-/* ---------- 12. Mouvement réduit (système ou réglage MonApp) ---------- */
+/* ---------- 13. Fiche membre / profil ---------- */
+.profile-card { padding: 0 24px 22px; border-radius: 18px; }
+.profile-card .banner-img { margin: 0 -24px; height: 108px; border-radius: 18px 18px 0 0; }
+.profile-card .banner-img + .row { align-items: flex-start; gap: 14px; }
+.profile-card .banner-img + .row > div:last-child { padding-top: 42px; min-width: 0; }
+.profile-card .banner-img + .row .avatar { box-shadow: 0 0 0 5px #0b0f19; border-radius: 50%; flex: none; }
+.profile-card .title-tag { margin-top: 12px; }
+.profile-card .badges { margin: 10px 0 4px; gap: 8px; }
+.profile-card .badges span { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 12px; background: rgba(255, 255, 255, .06); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); font-size: 20px; }
+.profile-card .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.profile-card .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: rgba(255, 255, 255, .07); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); color: var(--text2); }
+.profile-card .chip .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.profile-card .modbox { background: rgba(255, 255, 255, .04); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05); border-radius: 12px; padding: 12px; }
+.profile-card .modline { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid rgba(255, 255, 255, .06); margin-top: 8px; font-size: 13px; }
+.profile-card .modline .iconbtn { flex: none; }
+
+/* ---------- 14. Navigation mobile (Salons / Chat / Membres) ---------- */
+@media (max-width: 760px) {
+  .mobnav { gap: 4px; padding: 6px 10px max(8px, env(safe-area-inset-bottom)); background: rgba(7, 9, 16, .94); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-top: 1px solid var(--stroke, rgba(255, 255, 255, .08)); }
+  .mobnav button { min-height: 42px; border-radius: 12px; background: transparent; color: var(--muted); box-shadow: none; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 6px; transition: background .15s var(--ease), color .15s var(--ease); }
+  .mobnav button:hover:not(:disabled) { background: rgba(255, 255, 255, .05); filter: none; }
+  .mobnav button.on { background: rgba(88, 101, 242, .2); color: #fff; box-shadow: inset 0 0 0 1px rgba(88, 101, 242, .5); }
+}
+
+/* ---------- 15. Réglages serveur : liste des rôles ---------- */
+.card.settings .tabs { margin-bottom: 20px; }
+.role-list { display: flex; flex-direction: column; gap: 4px; }
+.role-list > button, .role-list .row > button.grow { display: flex; align-items: center; gap: 8px; justify-content: flex-start; text-align: left; padding: 8px 12px; font-size: 14px; border-radius: 8px; }
+.role-list button.ghost { background: transparent; box-shadow: none; color: var(--text2); }
+.role-list button.ghost:hover:not(:disabled) { background: rgba(255, 255, 255, .06); filter: none; }
+.role-list .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.role-edit { min-width: 0; }
+
+/* ---------- 12. Mouvement réduit (uniquement via le réglage de MonApp) ---------- */
 html[data-motion="reduced"] *:not(.spinner), html[data-motion="reduced"] *:not(.spinner)::before, html[data-motion="reduced"] *:not(.spinner)::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 

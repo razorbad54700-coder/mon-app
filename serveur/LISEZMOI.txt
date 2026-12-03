@@ -1,181 +1,113 @@
-SERVEUR MonApp
+SERVEUR MONAPP
 ==============
-1) Installe Node.js (version LTS) : https://nodejs.org
-2) Double-clique sur  lancer-serveur.bat
-   -> une fenetre noire s'ouvre et affiche ton CODE D'INSCRIPTION.
-   -> laisse-la ouverte tant que tu veux que le serveur soit allume.
-3) Tes donnees sont dans le dossier "data" (a cote de ce fichier) :
-   - data.json        : comptes, serveurs, salons
-   - config.json      : ton code d'inscription (modifiable)
-   - messages.json    : tous les messages
-   - images/          : les images envoyees dans le chat
-   - sauvegardes/     : une copie automatique a chaque demarrage
-   Tu peux deplacer tout le dossier "serveur" sur ton disque F:.
-4) Dans l'appli, a l'ecran de connexion, mets l'adresse du serveur :
-   - sur ton PC :     http://localhost:3000
-   - meme reseau wifi : http://IP-DE-TON-PC:3000
-   - amis a distance : l'adresse donnee par ton tunnel (voir le guide)
+
+Le serveur est un programme Node.js sans dépendance. Il n'est pas compilé par GitHub :
+copiez les fichiers du dossier « serveur » sur la machine qui l'héberge.
+
+INSTALLATION
+------------
+1. Installer Node.js (version LTS) : https://nodejs.org
+2. Lancer « lancer-serveur.bat ». La fenêtre affiche le code d'inscription ; la laisser ouverte tant que le serveur doit fonctionner.
+3. Dans l'application, saisir l'adresse du serveur :
+   - même machine : http://localhost:3000
+   - même réseau : http://ADRESSE-IP-DU-PC:3000
+   - à distance : adresse du tunnel (voir « Accès à distance »)
+
+DONNÉES (dossier « data »)
+--------------------------
+  data.json        comptes, serveurs, salons
+  messages.json    messages
+  config.json      configuration (code d'inscription, clés, options)
+  images/          fichiers envoyés
+  sauvegardes/     copies automatiques
+Le dossier « serveur » peut être déplacé sur un autre disque. Ne jamais partager le dossier « data » (mots de passe chiffrés, messages).
+Mise à jour : remplacer les fichiers, jamais le dossier « data ».
+
+FICHIERS À RECOPIER LORS D'UNE MISE À JOUR
+------------------------------------------
+server.js, extras.js, boutique.js, lancer-serveur.bat, lancer-serveur-avec-tunnel.bat et le dossier outils/.
+Les fichiers « extras.js » et « boutique.js » doivent se trouver à côté de « server.js » : le serveur ne démarre pas sans eux.
+Redémarrer ensuite le serveur. Les anciennes versions de l'application restent compatibles mais n'affichent pas les nouveautés.
+Le journal CHANGELOG.md indique, pour chaque version, si le serveur est concerné.
+
+ACCÈS À DISTANCE
+----------------
+Par défaut, le serveur n'est joignable que depuis le réseau local.
+1. Lancer « lancer-serveur-avec-tunnel.bat » à la place de « lancer-serveur.bat ». Au premier démarrage, l'outil gratuit cloudflared est téléchargé ; accepter l'éventuelle demande du pare-feu.
+2. Une adresse en https://....trycloudflare.com s'affiche (copie dans data/adresse-publique.txt).
+3. Communiquer cette adresse et le code d'inscription. Dans l'application : menu du serveur > « Copier l'invitation complète ».
+Cette adresse change à chaque démarrage. Le serveur doit rester allumé. Conserver un code d'inscription : sans lui, toute personne connaissant l'adresse peut créer un compte.
+
+ADRESSE ET CODE PERMANENTS
+--------------------------
+Le code d'inscription est stocké dans config.json (« codeInscription ») et reste identique tant que ce fichier est conservé.
+Pour une adresse qui ne change jamais, utiliser un tunnel nommé :
+
+ A) Cloudflare avec un nom de domaine
+    1. Créer un compte sur cloudflare.com et y ajouter le domaine.
+    2. Zero Trust > Networks > Tunnels > Create a tunnel (cloudflared) : copier le jeton.
+    3. Public hostname : sous-domaine « monapp », service HTTP, URL localhost:3000.
+    4. Exécuter « node outils/adresse-fixe.js » et saisir l'adresse (https://monapp.exemple.fr) et le jeton.
+    5. Lancer « lancer-serveur.bat » : le tunnel démarre avec la même adresse à chaque fois.
+ B) Tailscale Funnel (sans domaine)
+    Installer Tailscale, activer HTTPS et Funnel, lancer « tailscale funnel --bg 3000 », puis « node outils/adresse-fixe.js » (jeton vide).
+    Le débit du Funnel est limité par Tailscale ; voir tailscale.com/kb/1223/funnel.
+ ngrok gratuit est déconseillé (1 Go de transfert par mois).
+
+Côté application, renseigner une fois dans src/lib/defaults.ts :
+    export const DEFAULT_SERVER: string = 'https://monapp.exemple.fr'
+    export const DEFAULT_SIGNUP_CODE: string = 'CODE'
+puis reconstruire l'application. Les champs « Adresse » et « Code d'inscription » disparaissent. Ces valeurs sont lisibles dans l'application : toute personne qui la possède peut créer un compte. Si l'adresse change, l'application doit être reconstruite.
+
+APPLICATION WEB
+---------------
+1. Télécharger « MonApp-Web.zip » (Actions ou Releases du dépôt GitHub).
+2. Le décompresser dans « serveur/web » (on doit trouver serveur/web/index.html).
+3. Relancer le serveur. L'application s'ouvre dans Chrome ou Edge à l'adresse du serveur (micro, caméra et partage d'écran exigent https : utiliser le tunnel).
+
+NOTIFICATION DE NOUVELLE VERSION
+--------------------------------
+1. Ajouter dans config.json : "githubRepo": "pseudo/depot".
+2. Chaque build Windows ou Android crée ou met à jour une Release à partir de « version » dans package.json.
+3. Pour publier : modifier « version » dans package.json, lancer les builds. Les applications affichent « Nouvelle version disponible ».
 
 VOCAL
 -----
-La voix passe directement entre les joueurs. Si certains amis ne s'entendent pas (reseau tres restrictif),
-il faut un serveur TURN : ajoute dans data/config.json la ligne
-  "turn": { "urls": "turn:adresse:3478", "username": "...", "credential": "..." }
+Voix, vidéo et partage d'écran passent directement entre les participants. Sur certains réseaux très restrictifs, un serveur TURN est nécessaire :
+    "turn": { "urls": "turn:ADRESSE:3478", "username": "...", "credential": "..." }
 
+CONNEXION AVEC GOOGLE (facultatif)
+----------------------------------
+1. https://console.cloud.google.com : créer un projet.
+2. « API et services » > « Écran de consentement OAuth » : type Externe ; ajouter les adresses Gmail autorisées comme utilisateurs test.
+3. « Identifiants » > « ID client OAuth » > Application Web ; origines autorisées : l'adresse du serveur (localhost ou https).
+4. Ajouter dans config.json : "googleClientId": "ID.apps.googleusercontent.com", puis relancer.
+Google exige une adresse https fixe : utiliser un tunnel nommé pour l'accès à distance.
 
-=== CONNEXION AVEC GOOGLE (facultatif) ===
-Sans cette étape, le bouton « Continuer avec Google » dit simplement que ce n'est pas activé.
-1. Va sur https://console.cloud.google.com et crée un projet (gratuit).
-2. Menu « API et services » > « Écran de consentement OAuth » : type « Externe », donne un nom à l'appli,
-   mets ton e-mail. Ajoute ton adresse Gmail (et celles de tes amis) comme « utilisateurs test ».
-3. « Identifiants » > « Créer des identifiants » > « ID client OAuth » > type « Application Web ».
-   Dans « Origines JavaScript autorisées », ajoute l'adresse de ton serveur, par exemple http://localhost:3000
-   (Google n'accepte que localhost ou une adresse en https : pour tes amis il faudra le tunnel de la phase 10).
-4. Copie l'ID client (qui finit par .apps.googleusercontent.com) et ajoute-le dans serveur/data/config.json :
-     "googleClientId": "TON-ID.apps.googleusercontent.com"
-   (sans oublier la virgule avec la ligne du dessus). Relance le serveur.
+GIFS (facultatif)
+-----------------
+Créer une clé sur https://developers.giphy.com et l'ajouter dans config.json : "giphyKey": "CLE". Relancer le serveur.
 
-=== GIFs (facultatif) ===
-1. Va sur https://developers.giphy.com , crée un compte gratuit puis une "App" (type API) pour obtenir une clé.
-2. Ouvre serveur/data/config.json et ajoute une ligne :   "giphyKey": "TA_CLE",
-   (sans oublier la virgule à la ligne d'avant)
-3. Relance le serveur. Le bouton smiley du chat affichera alors l'onglet GIFs avec recherche.
+SAUVEGARDES
+-----------
+Automatiques dans data/sauvegardes (toutes les 6 h, 40 conservées). Réglage dans config.json :
+    "sauvegardeHeures": 6, "sauvegardesGardees": 40, "quotaMo": 2048
+Restauration : arrêter le serveur, puis « node outils/restaurer.js NOM-DU-FICHIER.json.gz » (nom exact dans data/sauvegardes ; répéter pour le fichier « messages » si besoin). L'ancien fichier est conservé en .avant-restauration.
 
-=== Réglages avancés d'un serveur ===
-Paramètres du serveur > Apparence / Modération & limites / Invitations / Journal, et options de chaque salon
-(catégorie, salon privé par rôle, limite vocale, 18+, monter/descendre).
+SUPERVISION
+-----------
+Page d'état publique : http://ADRESSE:PORT/status (connectés, version, dernière sauvegarde).
+Les fichiers .bat relancent le serveur après un arrêt inattendu ou un redémarrage demandé depuis le panneau d'administration.
 
-=====================================================================
-PHASE 10 : ACCÈS À DISTANCE, APPLI WEB, MISES À JOUR
-=====================================================================
+WEBHOOKS
+--------
+Réglages du serveur > « Niveaux & bots ». Envoi : POST JSON {"content":"Bonjour"} vers l'adresse du webhook.
 
---- 1) Faire entrer tes amis (accès à distance) ---
-Par défaut, ton serveur n'est joignable que depuis ton PC / ta maison.
-Pour que tes amis se connectent de chez eux :
-  1. Au lieu de « lancer-serveur.bat », double-clique sur « lancer-serveur-avec-tunnel.bat ».
-  2. La première fois, il télécharge tout seul un petit outil gratuit (cloudflared, de Cloudflare). Si Windows
-     demande une autorisation (pare-feu), accepte.
-  3. Au bout de quelques secondes, la fenêtre affiche : « ACCÈS À DISTANCE PRÊT » et une adresse en
-     https://....trycloudflare.com . L'adresse est aussi écrite dans le fichier data/adresse-publique.txt.
-  4. Envoie à tes amis : cette adresse + ton code d'inscription (affiché en haut de la fenêtre).
-     Dans l'appli, le menu du serveur > « Copier l'invitation complète » prépare le message pour toi.
-À savoir :
-  - Cette adresse CHANGE à chaque redémarrage : redonne la nouvelle à tes amis.
-  - Ton PC doit rester allumé avec la fenêtre ouverte pour que le serveur marche.
-  - Garde un code d'inscription (sinon n'importe qui avec l'adresse pourrait créer un compte).
-  - Ne donne jamais le dossier « data » à personne (mots de passe chiffrés, messages).
+COMPTE ADMINISTRATEUR
+---------------------
+Un compte administrateur intégré (constante FOUNDER dans server.js) est recréé à chaque démarrage : toutes les permissions, boutique gratuite, panneau d'administration. Seul le hachage du mot de passe figure dans le code.
+Changer le mot de passe : « node outils/hash-fondateur.js "NouveauMotDePasse" », copier salt et hash dans FOUNDER, redémarrer.
 
---- 2) Appli web : tes amis n'installent rien ---
-  1. Va sur ton dépôt GitHub > Actions (ou Releases) et télécharge « MonApp-Web » (MonApp-Web.zip).
-  2. Décompresse-le DANS le dossier « serveur/web » : on doit trouver serveur/web/index.html .
-  3. Relance le serveur. Tes amis ouvrent l'adresse du tunnel dans Chrome/Edge : c'est l'appli, avec micro,
-     caméra et partage d'écran (le https du tunnel est ce qui rend ça possible).
-  Quand tu mets une nouvelle version dans serveur/web, tout le monde l'a en rechargeant la page.
-
---- 3) Prévenir quand il y a une nouvelle version (.exe / .apk) ---
-  1. Dans data/config.json, ajoute :   "githubRepo": "ton-pseudo-github/nom-du-depot",
-     (virgule à la ligne d'avant !). Relance le serveur.
-  2. Chaque fois que tu lances « Build Windows » / « Build Android » sur GitHub, une « Release » est créée ou mise
-     à jour à partir du numéro "version" de package.json.
-  3. Pour publier une mise à jour : change "version" dans package.json (ex. 0.11.0 -> 0.12.0), lance les builds.
-     Les applis des amis affichent alors un bandeau « Nouvelle version disponible » avec le bouton Télécharger.
-  (Le remplacement du .exe se fait à la main : télécharger, lancer la nouvelle version.)
-
---- 4) Limites à connaître ---
-  - Voix / vidéo / partage d'écran passent directement d'une personne à l'autre (pas par ton PC). Chez certains
-    fournisseurs d'accès (réseaux très fermés), ça peut ne pas passer sans « serveur TURN ». Si c'est ton cas,
-    tu peux en ajouter un dans config.json :
-        "turn": { "urls": "turn:ADRESSE:3478", "username": "...", "credential": "..." }
-    (il faut en louer ou en héberger un ; je ne peux pas en fournir un gratuit fiable).
-  - La connexion Google exige une adresse https FIXE déclarée chez Google. L'adresse du tunnel gratuit change
-    à chaque fois : la connexion Google reste donc utilisable depuis ton PC (http://localhost), pas à distance.
-    (Il faudrait un nom de domaine à toi et un tunnel Cloudflare « nommé ».)
-  - Autre solution possible : playit.gg (outil à installer, adresse plus stable mais sans https d'après leur
-    documentation : à vérifier chez eux). Dans ce cas tape l'adresse avec son port dans l'appli (ex. xxx.ply.gg:1234).
-
-NOUVEAUTES PHASE 11
--------------------
-- Boosts de serveur : payés avec les pièces de la boutique (le paiement par carte n'est pas encore branché).
-  Un boost coûte 400 pièces et dure 30 jours (constantes BOOST_PRICE et BOOST_DAYS en haut de la section boosts dans server.js).
-- Evenements de serveur (création : permission "gérer le serveur").
-- Salons privés du fondateur, invitations dans le vocal, signalements de streams (visibles dans le panneau fondateur).
-
-COMPTE FONDATEUR
-----------------
-Le compte MP4_MC est intégré au serveur et recréé à chaque démarrage (toutes permissions, boutique gratuite, panneau admin).
-Pour changer son mot de passe : node outils/hash-fondateur.js "NouveauMotDePasse"  puis colle salt/hash dans server.js (constante FOUNDER).
-
-=====================================================================
-PHASE 12 : BOUTIQUE GÉANTE, MODE DIEU, MESURE DE LATENCE
-=====================================================================
-- Nouveau fichier « boutique.js » (à côté de server.js) : il fabrique les ~590 objets de la boutique et leur feuille
-  de style. IL DOIT ÊTRE COPIÉ AVEC server.js (le serveur ne démarre pas sans lui).
-- Nouvelles adresses : /api/shop (catalogue), /api/cosmetics.css (styles) et /ws/ping (WebSocket de mesure de latence).
-  Si tu utilises le tunnel Cloudflare, rien à régler : les WebSocket passent.
-- Après la mise à jour, redémarre le serveur ET reconstruis les applis (PC et Android) : les anciennes applis
-  verront seulement les anciens objets.
-- Panneau fondateur : bouton « Tout donner » (pièces illimitées + tout le catalogue + tous les badges).
-
-
-Phase 12.1 (v0.13.1) : uniquement le client change (porte de bruit dans le vocal). Le serveur n'a PAS besoin d'être mis à jour.
-
-=====================================================================
-PHASE 13 : LA GROSSE MISE A JOUR (v0.14.0)
-=====================================================================
-IMPORTANT : GitHub ne fabrique PAS le serveur. Il faut copier à la main, sur le PC qui héberge, ces fichiers dans
-le dossier « serveur » (en remplaçant les anciens) puis relancer le serveur :
-   server.js   extras.js (NOUVEAU)   boutique.js   lancer-serveur.bat   lancer-serveur-avec-tunnel.bat
-   outils/restaurer.js (NOUVEAU)
-extras.js doit être à côté de server.js (le serveur ne démarre pas sans lui).
-Les « .bat » relancent maintenant le serveur tout seul s'il plante ou si tu cliques « Redémarrer » dans le panneau fondateur.
-
-Ce que le serveur sait faire en plus :
-- Fils de discussion, sondages, messages vocaux, messages éphémères (par salon), messages programmés, rappels,
-  aperçus de liens, traduction, commandes slash (/aide pour la liste).
-- Boutique du jour (-30 % / -50 %), objets de saison, effets de profil, cadeaux, échanges entre amis.
-- XP / niveaux par serveur (avec rôles offerts à certains niveaux), classements, mini-jeux (morpion, pierre-feuille-ciseaux, quiz).
-- Webhooks : onglet « Niveaux & bots » des réglages du serveur. Envoi : POST JSON {"content":"Bonjour"} vers l'adresse du webhook.
-- Sauvegardes automatiques (dossier data/sauvegardes) : toutes les 6 h, 40 gardées. Réglable dans config.json :
-     "sauvegardeHeures": 6,  "sauvegardesGardees": 40,  "quotaMo": 2048  (quota de fichiers envoyés, en Mo)
-  Restaurer : ferme le serveur puis « node outils/restaurer.js auto-data-AAAA-MM-JJ_HHhMM.json.gz » (nom exact du fichier
-  dans data/sauvegardes ; fais-le aussi pour le fichier auto-messages-… si besoin). L'ancien fichier est gardé en .avant-restauration.
-- Page d'état publique : http://ADRESSE:PORT/status (qui est en ligne, version, dernière sauvegarde).
-- Anti-spam : environ 6 messages par 5 secondes et par personne (réglable par serveur).
-- Les anciens clients continuent de fonctionner avec le nouveau serveur, mais ne verront pas les nouveautés : reconstruis les applis (PC et Android).
-
-=====================================================================
-ADRESSE ET CODE FIXES (plus rien à taper pour tes amis)
-=====================================================================
-Pourquoi l'adresse change : le tunnel gratuit « lancer-serveur-avec-tunnel.bat » donne une adresse au hasard (xxxx.trycloudflare.com)
-à chaque démarrage. Pour une adresse qui ne change JAMAIS, il faut un tunnel « nommé ». Deux solutions :
-
- A) CLOUDFLARE + un nom de domaine à toi (le plus solide, sans limite de débit connue ; un domaine coûte quelques euros par an)
-    1. Crée un compte gratuit sur cloudflare.com et ajoute ton nom de domaine.
-    2. Zero Trust > Networks > Tunnels > Create a tunnel (type Cloudflared). Copie le JETON (une longue suite de caractères).
-    3. Dans l'onglet « Public hostname » du tunnel : sous-domaine monapp, domaine = le tien, service = HTTP, URL = localhost:3000.
-    4. Sur le PC du serveur : node outils/adresse-fixe.js  -> colle l'adresse (https://monapp.tondomaine.fr) et le jeton.
-    5. Lance lancer-serveur.bat : le tunnel démarre tout seul, avec la même adresse à chaque fois.
- B) TAILSCALE FUNNEL (gratuit, sans domaine) : installe Tailscale sur le PC du serveur, active HTTPS + Funnel dans la console
-    Tailscale, puis lance « tailscale funnel --bg 3000 ». L'adresse ressemble à https://nom-du-pc.xxxx.ts.net.
-    Ensuite : node outils/adresse-fixe.js  -> colle cette adresse (laisse le jeton vide). Attention : Tailscale limite le débit
-    du Funnel (sans dire de chiffres) ; pour un petit groupe d'amis ça devrait aller, pour du vocal intense c'est moins sûr.
-    (Je n'ai pas pu tester Tailscale ici : suis la doc officielle tailscale.com/kb/1223/funnel.)
- (ngrok gratuit est déconseillé : 1 Go de transfert par mois seulement.)
-
-Le code d'inscription est déjà permanent : il est dans data/config.json (« codeInscription ») et ne change pas tant que ce fichier
-reste. L'outil « node outils/adresse-fixe.js » permet aussi de le choisir toi-même.
-
-CÔTÉ APPLI (à faire une fois) : ouvre src/lib/defaults.ts (sur GitHub, bouton crayon) et mets :
-    export const DEFAULT_SERVER: string = 'https://monapp.tondomaine.fr'
-    export const DEFAULT_SIGNUP_CODE: string = 'TONCODE'
-puis valide : GitHub reconstruit l'.exe et l'.apk. Dans cette version, les champs « Adresse du serveur » et « Code d'inscription »
-disparaissent. La connexion Google utilise aussi le code tout seule.
-ATTENTION : l'adresse et le code sont alors écrits dans l'appli : toute personne qui l'a peut créer un compte.
-Si tu changes un jour d'adresse, il faudra reconstruire l'appli (les anciennes ne la trouveront plus).
-
-CORRECTIFS v0.14.1
-- Appels : plus de silence (porte de bruit sécurisée, lecture audio relancée au premier clic).
-- Partage d'écran : le spectateur voit maintenant l'écran même si le flux arrive avant l'annonce.
-- Animations de profil : ne dépendent plus du réglage Windows « animations » (seul Profil > Apparence > Réduire les animations compte).
-- Bouton « Invite tes amis » : copie fiable.
-- A recopier sur ton PC pour le serveur : server.js et boutique.js (puis relance).
+BOOSTS
+------
+Un boost coûte 400 pièces et dure 30 jours (constantes BOOST_PRICE et BOOST_DAYS dans server.js). Le paiement par carte n'est pas branché.

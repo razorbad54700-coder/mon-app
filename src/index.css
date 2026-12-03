@@ -228,7 +228,7 @@ button.chip.danger { color: #f2797d; background: #070910; }
   .mobnav button.on { background: #1b2232; color: #fff; }
   .msg-text.jumbo { font-size: 36px; }
 }
-/* Phase 5 */
+/* Rôles et réglages de serveur */
 .grow { flex: 1; min-width: 0; text-align: left; }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: middle; }
 .badge { margin-left: 6px; background: var(--danger); color: #fff; border-radius: 10px; padding: 0 6px; font-size: 11px; }
@@ -263,7 +263,7 @@ html[data-compact="true"] .msg-head .avatar { display: none; }
 html[data-motion="reduced"] *, html[data-motion="reduced"] *::before { transition: none !important; animation: none !important; }
 @media (max-width: 760px) { .roles-layout { grid-template-columns: 1fr; } }
 
-/* Phase 6 : cosmétiques, boutique, quêtes */
+/* Cosmétiques, boutique, quêtes */
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes hue { to { filter: hue-rotate(360deg); } }
 @keyframes pulse { 50% { opacity: .55; transform: scale(1.04); } }
@@ -302,7 +302,7 @@ html[data-motion="reduced"] *, html[data-motion="reduced"] *::before { transitio
 .chan-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; background: var(--panel2); border-radius: 6px; padding: 8px 10px; margin-bottom: 6px; align-items: center; }
 .pill { display: inline-block; background: #2a3347; border-radius: 10px; padding: 0 8px; margin: 2px 4px 2px 0; font-size: 12px; }
 
-/* Phase 8 */
+/* Messages privés, amis, notifications */
 .mention { background: #5865f24d; color: #c9cdfb; border-radius: 3px; padding: 0 2px; font-weight: 500; }
 .mention.me { background: #faa81a33; color: #ffd9a0; }
 .msg.mentioned { background: #faa81a14; box-shadow: inset 2px 0 0 #faa81a; }

@@ -27,7 +27,7 @@ export function GearButton({ size = 20, to = '/profile' }: { size?: number; to?:
   useEffect(() => () => clearTimeout(timer.current), [])
   return (
     <button
-      className="iconbtn ai-btn"
+      className="iconbtn aico-btn"
       title="Paramètres utilisateur"
       aria-label="Paramètres utilisateur"
       onClick={() => {
@@ -36,7 +36,7 @@ export function GearButton({ size = 20, to = '/profile' }: { size?: number; to?:
         timer.current = setTimeout(() => nav(to), 520) // le temps de voir le tour complet
       }}
     >
-      <span key={spin} className={'ai-gear' + (spin ? ' spin' : '')}><Icon name="gear" size={size} /></span>
+      <span key={spin} className={'aico-gear' + (spin ? ' spin' : '')}><Icon name="gear" size={size} /></span>
     </button>
   )
 }
@@ -45,7 +45,7 @@ export function GearButton({ size = 20, to = '/profile' }: { size?: number; to?:
 export function HeadsetIcon({ deafened, size = 20 }: { deafened: boolean; size?: number }) {
   const { phase, n } = useToggleFlash(deafened)
   return (
-    <span className={'ai-hs' + (deafened ? ' deaf' : '') + (phase ? ' flash-' + phase : '')} style={{ width: size, height: size }} aria-hidden="true">
+    <span className={'aico-hs' + (deafened ? ' deaf' : '') + (phase ? ' flash-' + phase : '')} style={{ width: size, height: size }} aria-hidden="true">
       <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path className="band" d="M4.5 15v-3a7.5 7.5 0 0 1 15 0v3" />
         <rect className="cup l" x="3" y="13.5" width="4.6" height="7" rx="2" fill="currentColor" />
@@ -53,7 +53,7 @@ export function HeadsetIcon({ deafened, size = 20 }: { deafened: boolean; size?:
         <path className="slash" d="M4 4l16 16" />
       </svg>
       {phase === 'on' && (
-        <span key={n} className="ai-burst">
+        <span key={n} className="aico-burst">
           {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => <i key={i} style={{ ['--a' as string]: i * 45 + 'deg' }} />)}
         </span>
       )}
@@ -65,7 +65,7 @@ export function HeadsetIcon({ deafened, size = 20 }: { deafened: boolean; size?:
 export function MicIcon({ muted, size = 20 }: { muted: boolean; size?: number }) {
   const { phase } = useToggleFlash(muted)
   return (
-    <span className={'ai-mic' + (muted ? ' muted' : '') + (phase ? ' flash-' + phase : '')} style={{ width: size, height: size }} aria-hidden="true">
+    <span className={'aico-mic' + (muted ? ' muted' : '') + (phase ? ' flash-' + phase : '')} style={{ width: size, height: size }} aria-hidden="true">
       <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <g className="waves" strokeWidth="1.6">
           <path d="M6.3 4.4c-1.3 1.4-1.3 3.8 0 5.2" /><path d="M17.7 4.4c1.3 1.4 1.3 3.8 0 5.2" />

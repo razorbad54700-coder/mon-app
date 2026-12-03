@@ -15,7 +15,7 @@ export default function BoostModal({ server, me, onClose, onChanged }: { server:
     setBusy(true)
     try {
       const r = await api.boostServer(server.id, n, method)
-      setMsg({ ok: true, text: `Merci ! 🚀 Le serveur est niveau ${r.level}.` })
+      setMsg({ ok: true, text: `Merci ! Le serveur est niveau ${r.level}.` })
       load()
       onChanged()
     } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : 'Erreur' }) }
@@ -38,7 +38,7 @@ export default function BoostModal({ server, me, onClose, onChanged }: { server:
           <>
             <div className="boost-level">
               <div className="row" style={{ justifyContent: 'space-between' }}>
-                <b>Niveau {info.level}</b><span className="muted">{info.count} boost{info.count > 1 ? 's' : ''}{info.next ? ` · prochain niveau à ${info.next}` : ' · niveau maximum 🎉'}</span>
+                <b>Niveau {info.level}</b><span className="muted">{info.count} boost{info.count > 1 ? 's' : ''}{info.next ? ` · prochain niveau à ${info.next}` : ' · niveau maximum'}</span>
               </div>
               <div className="boost-bar"><div style={{ width: pct + '%' }} />{steps.map((s, i) => <i key={s} className={info.count >= s ? 'on' : ''} style={{ left: (s / max) * 100 + '%' }}>{i + 1}</i>)}</div>
             </div>

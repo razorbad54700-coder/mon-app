@@ -8,7 +8,7 @@
 //  DEFAULT_SIGNUP_CODE : le code d'inscription (celui de data/config.json, « codeInscription »)
 //                        (laisse '' pour garder le champ « Code d'inscription »)
 //
-//  ⚠️ Ces valeurs sont visibles dans les fichiers de l'appli : quiconque a l'appli peut créer un compte.
+//  Attention : ces valeurs sont visibles dans les fichiers de l'appli : quiconque a l'appli peut créer un compte.
 // ======================================================================
 export const DEFAULT_SERVER: string = ''
 export const DEFAULT_SIGNUP_CODE: string = ''

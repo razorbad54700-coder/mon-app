@@ -93,7 +93,7 @@ export default function MemberCard({
           <>
             <label>Surnom sur ce serveur</label>
             <div className="row">
-              <input value={nick} maxLength={32} placeholder={member.username} onChange={(e) => setNick(e.target.value)} />
+              <input value={nick} placeholder={member.username} onChange={(e) => setNick(e.target.value)} />
               <button className="small" onClick={() => void run(() => api.setNick(server.id, member.id, nick.trim() || null))}>OK</button>
             </div>
           </>
@@ -142,7 +142,7 @@ export default function MemberCard({
         )}
         <div className="row" style={{ marginTop: 14, flexWrap: 'wrap' }}>
           {!mine && onOpenDm && <button className="small" onClick={() => onOpenDm(member.id)}>Message privé</button>}
-          {!mine && <button className="small ghost" onClick={() => void run(async () => { const r = await api.addFriendById(member.id); setErr(r.state === 'friend' ? null : 'Demande d\'ami envoyée ✅') })}>Ajouter en ami</button>}
+          {!mine && <button className="small ghost" onClick={() => void run(async () => { const r = await api.addFriendById(member.id); setErr(r.state === 'friend' ? null : 'Demande d\'ami envoyée') })}>Ajouter en ami</button>}
           {!mine && <button className="small danger" onClick={() => { if (confirm(`Bloquer ${member.username} ?`)) void run(async () => { await api.blockUser(member.id); onClose() }) }}>Bloquer</button>}
           {!mine && p.kick_members && above && (
             <button className="small danger" onClick={() => { if (confirm(`Exclure ${member.username} ?`)) void run(async () => { await api.kickMember(server.id, member.id); onClose() }) }}>Exclure</button>

@@ -489,7 +489,7 @@ export const equipItem = async (slot: ShopItem['slot'], itemId: string | null) =
 // ---------- Jeux ----------
 export type GameStatus = 'playing' | 'completed' | 'backlog' | 'wishlist'
 export type Game = { name: string; status: GameStatus; platform: string; hours: number; rating: number; favorite: boolean; emoji: string; note: string }
-export const GAME_STATUS_LABEL: Record<GameStatus, string> = { playing: '▶ En cours', completed: '✅ Terminé', backlog: '📚 À faire', wishlist: '🎁 Souhaité' }
+export const GAME_STATUS_LABEL: Record<GameStatus, string> = { playing: '▶ En cours', completed: 'Terminé', backlog: '📚 À faire', wishlist: '🎁 Souhaité' }
 export const PLATFORMS = ['PC', 'PlayStation', 'Xbox', 'Switch', 'Mobile', 'Autre']
 export const getMyGames = () => call<{ games: Game[]; public: boolean }>('GET', '/me/games')
 export const saveMyGames = (games: Game[], isPublic: boolean) => call<{ games: Game[]; public: boolean }>('PUT', '/me/games', { games, public: isPublic })
@@ -525,7 +525,7 @@ export const listAudit = async (serverId: string) => (await call<{ audit: AuditE
 export type Gif = { id: string; url: string; preview: string; w: number; h: number }
 export const searchGifs = (q: string) => call<{ enabled: boolean; gifs: Gif[] }>('GET', '/gifs' + (q ? `?q=${encodeURIComponent(q)}` : ''))
 
-// ---------- Phase 8 : modifier, épingler, rechercher, amis, messages privés ----------
+// ---------- Modifier, épingler, rechercher, amis, messages privés ----------
 export async function editMessage(channelId: string, messageId: string, content: string) {
   return fixMessage((await call<{ message: Message }>('PATCH', `${CB(channelId)}/messages/${messageId}`, { content })).message)
 }
@@ -556,7 +556,7 @@ export const openDm = async (userId: string) => {
   return { ...d, peer: fixUser(d.peer) }
 }
 
-// ---------- Phase 9 : modération ----------
+// ---------- Modération ----------
 export const timeoutMember = (sid: string, uid: string, minutes: number, reason = '') => call('POST', `/servers/${sid}/members/${uid}/timeout`, { minutes, reason })
 export const warnMember = (sid: string, uid: string, reason: string) => call('POST', `/servers/${sid}/members/${uid}/warn`, { reason })
 export const noteMember = (sid: string, uid: string, text: string) => call('POST', `/servers/${sid}/members/${uid}/notes`, { text })
@@ -571,7 +571,7 @@ export const listReports = async (sid: string, status = 'open') => (await call<{
 export const handleReport = (sid: string, rid: string, action: 'resolve' | 'dismiss' | 'delete') => call('POST', `/servers/${sid}/reports/${rid}`, { action })
 export const purgeChannel = (channelId: string, count: number, userId?: string) => call<{ deleted: number }>('POST', `/channels/${channelId}/purge`, { count, userId })
 
-// ---------- Phase 10 : nouvelle version ----------
+// ---------- Mises à jour ----------
 declare const __APP_VERSION__: string
 export const APP_VERSION: string = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0'
 export type UpdateInfo = { enabled: boolean; version?: string; page?: string; notes?: string; error?: string; assets?: { name: string; url: string }[] }
@@ -646,7 +646,7 @@ export const adminBoostServer = (id: string, count: number) => call<{ level: num
 
 
 // =====================================================================
-// Phase 13 (v0.14) : fils, sondages, jeux, vocaux, rappels, boutique du jour, cadeaux, échanges, classements…
+// Fonctions étendues : fils, sondages, jeux, vocaux, rappels, boutique du jour, cadeaux, échanges, classements…
 // =====================================================================
 export type Poll = { question: string; multi: boolean; closes: number | null; options: { text: string; voters: string[] }[] }
 export type MiniGame =

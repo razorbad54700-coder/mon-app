@@ -1,4 +1,4 @@
-// MonApp — serveur (Phase 7+). Aucune dépendance : seulement Node.js 18+.
+// MonApp — serveur. Aucune dépendance : seulement Node.js 18+.
 // Lancement : node server.js   (ou double-clic sur lancer-serveur.bat)
 const http = require('http')
 const fs = require('fs')
@@ -110,18 +110,24 @@ function angle(v, label) {
   return n
 }
 
-// Caractères interdits : invisibles ou de contrôle (ils permettent d'usurper l'identité de quelqu'un).
-// Tout le reste est autorisé : lettres de toutes les langues, emojis, symboles, espaces...
-const INVISIBLE = /[\p{Cc}­​‌‎‏‪-‮⁠-⁤⁦-⁩﻿\p{Zl}\p{Zp}]/u
+// Pseudos : tout ce qu'on peut écrire est accepté (lettres stylées, symboles, emojis, marques combinantes, jonctions
+// de largeur nulle, caractères de décoration…). Seuls restent interdits les caractères de CONTRÔLE et les
+// instructions de sens d'écriture (embeddings/overrides bidi) : ils servent à tromper les autres membres.
+const FORBIDDEN = /[\p{Cc}\u202A-\u202E\u2066-\u2069\uFEFF\p{Zl}\p{Zp}]/u
+const INVISIBLE = FORBIDDEN
+// Un nom doit contenir au moins un caractère réellement visible (pas seulement des espaces, marques ou « remplisseurs »).
+const HAS_VISIBLE = /[^\s\p{Mn}\p{Me}\p{Cf}\u3164\u115F\u1160\u2800\u180E]/u
 function name(v, min, max, label) {
   if (typeof v !== 'string') throw bad(`${label} invalide.`)
   const s = v.normalize('NFC').trim()
   const n = cpLen(s)
   if (n < min || n > max) throw bad(`${label} : ${min} à ${max} caractères.`)
-  if (INVISIBLE.test(s)) throw bad(`${label} : caractères invisibles ou de contrôle interdits.`)
+  if (FORBIDDEN.test(s)) throw bad(`${label} : caractères de contrôle interdits.`)
+  if (!HAS_VISIBLE.test(s)) throw bad(`${label} : il faut au moins un caractère visible.`)
   return s
 }
-const nameKey = (s) => s.normalize('NFKC').toLowerCase()
+// Clé de comparaison (unicité / connexion) : « 𝓙𝓸𝓳𝓸 » = « Jojo », et les caractères invisibles ne permettent pas de se faire passer pour un autre.
+const nameKey = (s) => s.normalize('NFKC').replace(/[\p{Cf}\u3164\u115F\u1160\u2800\u180E]/gu, '').toLowerCase()
 function freeText(v, max, label) {
   if (v === undefined || v === null) return ''
   if (typeof v !== 'string') throw bad(`${label} invalide.`)
@@ -1007,7 +1013,7 @@ window.onload=function(){var t=setInterval(function(){if(!window.google||!google
 google.accounts.id.initialize({client_id:${JSON.stringify(config.googleClientId || '')},callback:async function(r){
 var m=document.getElementById('msg');m.textContent='Vérification…';
 try{var res=await fetch('/api/google/complete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({state:${JSON.stringify(state)},credential:r.credential,signupCode:document.getElementById('code').value||''})});
-var j=await res.json();m.textContent=res.ok?'✅ Connecté ! Tu peux fermer cette page et retourner dans MonApp.':('❌ '+(j.error||'Erreur'));}catch(e){m.textContent='❌ Serveur injoignable'}}});
+var j=await res.json();m.textContent=res.ok?'Connecté ! Tu peux fermer cette page et retourner dans MonApp.':('❌ '+(j.error||'Erreur'));}catch(e){m.textContent='❌ Serveur injoignable'}}});
 google.accounts.id.renderButton(document.getElementById('g'),{theme:'filled_blue',size:'large',text:'continue_with',locale:'fr'});},300)}
 </script></html>`
 }
@@ -1098,7 +1104,7 @@ const WEB_TYPES = {
 const webReady = () => fs.existsSync(path.join(WEB_DIR, 'index.html'))
 const WEB_HOME_MISSING = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MonApp</title>
 <body style="font-family:system-ui;background:#0b0f19;color:#dbdee1;max-width:560px;margin:60px auto;padding:0 16px;line-height:1.5">
-<h1>MonApp — le serveur fonctionne ✅</h1>
+<h1>MonApp — le serveur fonctionne</h1>
 <p>Il n'y a pas encore d'appli web ici. Pour que tes amis puissent s'en servir directement dans leur navigateur (sans rien installer),
 télécharge <b>MonApp-Web.zip</b> (GitHub, onglet Releases ou Actions) et décompresse-le dans le dossier <code>serveur/web</code>, puis recharge cette page.</p>
 <p>Sinon, ils peuvent utiliser l'appli Windows ou Android avec l'adresse de ce serveur.</p></body>`
@@ -1361,10 +1367,10 @@ async function route(req, res) {
     const b = await readBody(req)
     if (config.codeInscription && String(b.signupCode || '').trim().toUpperCase() !== String(config.codeInscription).toUpperCase())
       throw new HttpError(403, "Code d'inscription incorrect.")
-    const username = name(b.username, 1, 32, 'Pseudo')
+    const username = name(b.username, 1, 64, 'Pseudo')
     if (typeof b.password !== 'string' || b.password.length < 6 || b.password.length > 200)
       throw bad('Le mot de passe doit faire au moins 6 caractères.')
-    if (usernameTaken(username)) throw new HttpError(409, 'Ce pseudo est déjà pris.')
+    if (usernameTaken(username)) throw new HttpError(409, 'Ce pseudo est déjà pris (ou ressemble trop à un pseudo existant).')
     const salt = crypto.randomBytes(16).toString('hex')
     const user = {
       id: uid(), username, salt, hash: hash(b.password, salt), bio: '', avatar: null, avatarV: 0,
@@ -1510,7 +1516,7 @@ async function route(req, res) {
     const after = boostInfo(sv).level
     audit(sv, user.id, `${user.username} a boosté le serveur ×${n}`)
     save()
-    for (const c of clients) if (sv.members[c.userId]) push(c, 'notice', { text: after > before ? `🚀 ${user.username} a boosté « ${sv.name} » : niveau ${after} atteint !` : `🚀 ${user.username} a boosté « ${sv.name} » !` })
+    for (const c of clients) if (sv.members[c.userId]) push(c, 'notice', { text: after > before ? `${user.username} a boosté « ${sv.name} » : niveau ${after} atteint !` : `${user.username} a boosté « ${sv.name} » !` })
     broadcast(sv, 'refresh', {})
     return send(res, 200, { ok: true, level: after, coins: user.coins })
   }
@@ -1623,7 +1629,7 @@ async function route(req, res) {
     db.streamReports.push(rep)
     if (db.streamReports.length > 200) db.streamReports.shift()
     save()
-    for (const c of clients) if (c.userId === FOUNDER_ID) push(c, 'notice', { text: `⚠️ Signalement de stream par ${user.username} (voir le panneau fondateur)` })
+    for (const c of clients) if (c.userId === FOUNDER_ID) push(c, 'notice', { text: `Signalement de stream par ${user.username} (voir le panneau fondateur)` })
     return send(res, 200, { ok: true })
   }
 
@@ -1845,8 +1851,8 @@ async function route(req, res) {
   if (p === '/api/me' && method === 'PATCH') {
     const b = await readBody(req, 700 * 1024)
     if (b.username !== undefined) {
-      const n = name(b.username, 1, 32, 'Pseudo')
-      if (usernameTaken(n, user.id)) throw new HttpError(409, 'Ce pseudo est déjà pris.')
+      const n = name(b.username, 1, 64, 'Pseudo')
+      if (usernameTaken(n, user.id)) throw new HttpError(409, 'Ce pseudo est déjà pris (ou ressemble trop à un pseudo existant).')
       user.username = n
     }
     if (b.bio !== undefined) user.bio = freeText(b.bio, 190, 'Bio')
@@ -2113,7 +2119,7 @@ async function route(req, res) {
         need(s, user, 'manage_nicknames')
         if (!canActOn(s, user.id, target)) throw forbidden()
       }
-      const nick = b.nick === null || b.nick === '' ? null : name(b.nick, 1, 32, 'Surnom')
+      const nick = b.nick === null || b.nick === '' ? null : name(b.nick, 1, 64, 'Surnom')
       s.members[target].nick = nick
       save()
       broadcast(s, 'refresh', {})
@@ -3017,7 +3023,7 @@ function cleanChannelName(v) {
 // ---------- Extras (v0.14) : voir extras.js ----------
 let EX = null
 EX = require('./extras.js')({
-  db, msgs, config, DATA_DIR, IMG_DIR, CLIP_DIR, SOUND_DIR, BOUTIQUE, VERSION: '0.14.1',
+  db, msgs, config, DATA_DIR, IMG_DIR, CLIP_DIR, SOUND_DIR, BOUTIQUE, VERSION: '0.14.4',
   send, readBody, readRaw, HttpError, bad, forbidden, uid, freeText, name,
   saveNow, save, saveMsgs, clients, voice, serverOfChannel, eco, earn, notify, today, SHOP, SHOP_BY, ecoView, checkBadges, FOUNDER_ID,
   pub, serverFor, findChannelServer, channelOf, canSee, need, audit, broadcast, push, msgView, pushMessage, removeMessageFiles,
@@ -3124,7 +3130,7 @@ server.listen(PORT, () => {
   console.log('  MonApp — serveur démarré')
   console.log(`  Port            : ${PORT}`)
   console.log(`  Données         : ${DATA_DIR}`)
-  console.log('  Version         : 0.14 (Phase 13)')
+  console.log('  Version         : 0.14')
   console.log(`  Code d'inscription : ${config.codeInscription || '(aucun)'}`)
   console.log(`  Adresse locale  : http://localhost:${PORT}`)
   console.log(`  Appli web       : ${webReady() ? 'oui (dossier web)' : 'non (dossier serveur/web vide)'}`)

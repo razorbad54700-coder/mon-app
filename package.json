@@ -1,9 +1,9 @@
 {
   "name": "mon-app",
   "private": true,
-  "version": "0.14.1",
-  "description": "Application de messagerie et vocal (Phase 1)",
-  "author": "Moi",
+  "version": "0.14.4",
+  "description": "Messagerie et vocal communautaires : salons, appels, partage d'écran, rôles et boutique",
+  "author": "MonApp",
   "main": "electron/main.cjs",
   "type": "module",
   "scripts": {

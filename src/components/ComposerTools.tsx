@@ -52,7 +52,7 @@ function ScheduleModal({ channelId, text, onClose, notice }: { channelId: string
   const [when, setWhen] = useState(localInput(Date.now() + 3600e3))
   const [err, setErr] = useState('')
   async function go() {
-    try { await api.addScheduled(channelId, msg, new Date(when).getTime()); notice(`⏱ Message programmé pour le ${fmtDate(new Date(when).getTime())} ✅`); onClose() } catch (e) { setErr(errMsg(e)) }
+    try { await api.addScheduled(channelId, msg, new Date(when).getTime()); notice(`⏱ Message programmé pour le ${fmtDate(new Date(when).getTime())}`); onClose() } catch (e) { setErr(errMsg(e)) }
   }
   return (
     <Modal title="⏱ Programmer un message" onClose={onClose}>

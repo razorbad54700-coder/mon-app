@@ -94,7 +94,7 @@ function Host({ say, fail }: P) {
         {bk?.last ? `Dernière : ${new Date(bk.last.at).toLocaleString('fr-FR')} (${bk.last.reason}).` : 'Aucune sauvegarde faite depuis le démarrage.'}
       </p>
       <div className="row">
-        <button className="small" onClick={() => void api.adminBackupNow().then(() => { say(true, 'Sauvegarde faite ✅'); load() }).catch(fail)}>Sauvegarder maintenant</button>
+        <button className="small" onClick={() => void api.adminBackupNow().then(() => { say(true, 'Sauvegarde faite'); load() }).catch(fail)}>Sauvegarder maintenant</button>
       </div>
       {bk?.backups.map((b) => <div key={b.file} className="modline"><span>{b.file}</span><span className="muted">{mo(b.bytes)}</span></div>)}
       <p className="muted">Pour restaurer une sauvegarde : ferme le serveur, puis lance <code>node outils/restaurer.js</code> dans le dossier du serveur (voir LISEZMOI.txt).</p>
@@ -153,9 +153,9 @@ function Users({ ov, say, fail }: P & { ov: api.AdminOverview }) {
             <span className={'chip' + (maxCoins ? ' on' : '')} onClick={() => setMaxCoins(!maxCoins)} title="Remplit le porte-monnaie jusqu'au maximum (999 999 999)">∞ Pièces illimitées</span>
           </div>
           <div className="row" style={{ marginTop: 8 }}>
-            <button className="small" onClick={() => void run(async () => { const r = await api.adminGrant(sel.id, payload()); say(true, 'Donné : ' + (r.given.length > 8 ? `${r.given.length} choses (${r.given.slice(0, 4).join(', ')}…)` : r.given.join(', '))) }, 'Fait ✅')}>🎁 Donner la sélection</button>
-            <button className="small ghost" onClick={() => void run(() => api.adminRevoke(sel.id, { ...payload(), coins: maxCoins ? 0 : Number(coins) || 0 }), 'Retiré ✅')}>Retirer la sélection</button>
-            <button className="small gold" onClick={() => { if (confirm(`MODE DIEU : donner à ${sel.username} les pièces illimitées, tous les objets et tous les badges ?`)) void run(async () => { const r = await api.adminGrant(sel.id, { coins: 'max', items: 'all', badges: 'all' }); say(true, `Tout donné à ${sel.username} (${r.given.length} choses)`) }, 'Fait ✅') }}>👑 Tout donner</button>
+            <button className="small" onClick={() => void run(async () => { const r = await api.adminGrant(sel.id, payload()); say(true, 'Donné : ' + (r.given.length > 8 ? `${r.given.length} choses (${r.given.slice(0, 4).join(', ')}…)` : r.given.join(', '))) }, 'Fait')}>🎁 Donner la sélection</button>
+            <button className="small ghost" onClick={() => void run(() => api.adminRevoke(sel.id, { ...payload(), coins: maxCoins ? 0 : Number(coins) || 0 }), 'Retiré')}>Retirer la sélection</button>
+            <button className="small gold" onClick={() => { if (confirm(`MODE DIEU : donner à ${sel.username} les pièces illimitées, tous les objets et tous les badges ?`)) void run(async () => { const r = await api.adminGrant(sel.id, { coins: 'max', items: 'all', badges: 'all' }); say(true, `Tout donné à ${sel.username} (${r.given.length} choses)`) }, 'Fait') }}>👑 Tout donner</button>
           </div>
           <p className="muted" style={{ marginBottom: 4 }}>Objets : {allItems ? `tout le catalogue (${ov.shop.length})` : `${items.length} sélectionné${items.length > 1 ? 's' : ''}`}</p>
           <div className="row">
@@ -183,7 +183,7 @@ function Users({ ov, say, fail }: P & { ov: api.AdminOverview }) {
           <div className="row" style={{ marginTop: 12 }}>
             <input style={{ maxWidth: 200 }} type="text" placeholder="Nouveau mot de passe" value={pw} onChange={(e) => setPw(e.target.value)} />
             <button className="small ghost" onClick={() => void run(() => api.adminPassword(sel.id, pw), 'Mot de passe changé (il est déconnecté)')}>Changer le mot de passe</button>
-            <button className="small danger" onClick={() => { if (confirm(`${sel.disabled ? 'Réactiver' : 'Désactiver'} le compte de ${sel.username} ?`)) void run(async () => { await api.adminDisable(sel.id, !sel.disabled); setSel(null) }, 'Fait ✅') }}>{sel.disabled ? 'Réactiver le compte' : 'Désactiver le compte'}</button>
+            <button className="small danger" onClick={() => { if (confirm(`${sel.disabled ? 'Réactiver' : 'Désactiver'} le compte de ${sel.username} ?`)) void run(async () => { await api.adminDisable(sel.id, !sel.disabled); setSel(null) }, 'Fait') }}>{sel.disabled ? 'Réactiver le compte' : 'Désactiver le compte'}</button>
           </div>
         </div>
       )}
@@ -210,8 +210,8 @@ function Servers({ say, fail }: P) {
           <button className="small ghost" title="Offrir des boosts à ce serveur" onClick={() => void (async () => {
             const n = await askText('Offrir des boosts', '5', { label: `Combien de boosts pour « ${s.name} » ? (1 à 20)` })
             if (n === null) return
-            await run(async () => { const r = await api.adminBoostServer(s.id, Number(n) || 0); say(true, `🚀 ${r.count} boost(s) actifs, niveau ${r.level}`) }, 'Boosts offerts 🚀')
-          })()}>🚀 Boosts</button>
+            await run(async () => { const r = await api.adminBoostServer(s.id, Number(n) || 0); say(true, `${r.count} boost(s) actifs, niveau ${r.level}`) }, 'Boosts offerts')
+          })()}>Boosts</button>
           <button className="small ghost" onClick={() => void run(() => api.adminLockServer(s.id), 'Verrouillage inversé')}>🔒</button>
           <button className="small danger" onClick={() => { if (confirm(`Supprimer DÉFINITIVEMENT « ${s.name} » ?`)) void run(() => api.adminDeleteServer(s.id), 'Serveur supprimé') }}>Supprimer</button>
         </div>
@@ -230,7 +230,7 @@ function Reports({ say, fail, onCount }: P & { onCount: (n: number) => void }) {
   return (
     <>
       <p className="muted">Les problèmes signalés depuis le clic droit sur un stream. Tu peux effacer un signalement une fois traité.</p>
-      {list?.length === 0 && <p className="muted">Aucun signalement 🎉</p>}
+      {list?.length === 0 && <p className="muted">Aucun signalement</p>}
       {list?.map((r) => (
         <div key={r.id} className="urow">
           <div className="grow">

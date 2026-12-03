@@ -105,7 +105,7 @@ export default function ShopPage() {
       const r = await fn()
       const e = 'economy' in r ? r.economy : r
       setEco(e)
-      setMsg({ ok: true, text: ok ? ok(r as never) : 'OK ✅' })
+      setMsg({ ok: true, text: ok ? ok(r as never) : 'OK' })
       await update({}) // rafraîchit le profil (cadre, titre…)
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'Erreur' })
@@ -178,9 +178,9 @@ export default function ShopPage() {
         {owned
           ? (worn
             ? <button className="small ghost" onClick={(e) => { stop(e); void run(() => api.equipItem(i.slot, null), () => 'Retiré') }}>Retirer</button>
-            : <button className="small" onClick={(e) => { stop(e); void run(() => api.equipItem(i.slot, i.id), () => `${i.name} équipé ✅`) }}>Équiper</button>)
+            : <button className="small" onClick={(e) => { stop(e); void run(() => api.equipItem(i.slot, i.id), () => `${i.name} équipé`) }}>Équiper</button>)
           : <button className="small" disabled={offSeason || (!god && (eco?.coins ?? 0) < price)}
-              onClick={(e) => { stop(e); void run(() => api.buyItem(i.id), () => `Acheté : ${i.name} ✅`) }}>
+              onClick={(e) => { stop(e); void run(() => api.buyItem(i.id), () => `Acheté : ${i.name}`) }}>
               {god ? 'Prendre (gratuit)' : offSeason ? 'Hors saison' : <>{dp && <span className="old-price">{dp.orig}</span>}{price} pièces</>}
             </button>}
         {!i.exclusive && !offSeason && friends.length > 0 && (
@@ -363,7 +363,7 @@ export default function ShopPage() {
                       ? (mine
                         ? <button className="small ghost" onClick={() => void answer(t.id, 'cancel')}>Annuler</button>
                         : <><button className="small" onClick={() => void answer(t.id, 'accept')}>Accepter</button><button className="small ghost" onClick={() => void answer(t.id, 'decline')}>Refuser</button></>)
-                      : <span className="muted">{({ done: '✅ Fait', declined: '❌ Refusé', cancelled: 'Annulé', expired: 'Expiré' } as Record<string, string>)[t.status] ?? t.status}</span>}
+                      : <span className="muted">{({ done: 'Fait', declined: '❌ Refusé', cancelled: 'Annulé', expired: 'Expiré' } as Record<string, string>)[t.status] ?? t.status}</span>}
                   </div>
                 )
               })}
@@ -383,7 +383,7 @@ export default function ShopPage() {
                 <div className="row" style={{ justifyContent: 'space-between' }}>
                   <span className="muted">{Math.min(q.progress, q.goal)} / {q.goal}</span>
                   <button className="small" disabled={q.claimed || q.progress < q.goal} onClick={() => void run(() => api.claimQuest(q.id), (r: { reward: number }) => `+${r.reward} pièces !`)}>
-                    {q.claimed ? (god ? 'Accomplie 👑' : 'Récupérée ✅') : 'Récupérer'}
+                    {q.claimed ? (god ? 'Accomplie 👑' : 'Récupérée') : 'Récupérer'}
                   </button>
                 </div>
               </div>
@@ -400,7 +400,7 @@ export default function ShopPage() {
                   <div style={{ fontSize: 34 }}>{b.emoji}</div>
                   <b>{b.name}</b>
                   <span className="muted">{b.desc}</span>
-                  <span className="muted">{b.earned ? '✅ Obtenu' : b.bonus ? `Récompense : ${b.bonus} pièces` : ''}</span>
+                  <span className="muted">{b.earned ? 'Obtenu' : b.bonus ? `Récompense : ${b.bonus} pièces` : ''}</span>
                 </div>
               ))}
             </div>

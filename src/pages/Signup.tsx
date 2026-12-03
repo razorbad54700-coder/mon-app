@@ -46,12 +46,12 @@ export default function Signup() {
           </>
         )}
         <label>Pseudo</label>
-        <input value={username} onChange={(e) => setUsername(e.target.value)} maxLength={32} required autoComplete="username" />
+        <input value={username} onChange={(e) => setUsername(e.target.value)} required autoComplete="username" />
         <label>Mot de passe (6 caractères min.)</label>
         <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="new-password" />
         <label>Confirmer le mot de passe</label>
         <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required autoComplete="new-password" />
-        <p className="muted">⚠️ Pas d&apos;e-mail : un mot de passe oublié ne peut pas être récupéré.</p>
+        <p className="muted">Pas d&apos;e-mail : un mot de passe oublié ne peut pas être récupéré.</p>
         {error && <div className="error">{error}</div>}
         <button className="full" disabled={loading}>{loading ? '…' : "S'inscrire"}</button>
         <div className="links"><span className="muted">Déjà un compte ?</span><Link to="/login">Se connecter</Link></div>

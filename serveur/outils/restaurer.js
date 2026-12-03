@@ -18,4 +18,4 @@ JSON.parse(json) // vérifie que le fichier est lisible avant de toucher à quoi
 const dest = path.join(DATA_DIR, kind[1] + '.json')
 if (fs.existsSync(dest)) fs.copyFileSync(dest, dest + '.avant-restauration')
 fs.writeFileSync(dest, json)
-console.log('✅ Restauré :', dest, '(ancien fichier gardé en .avant-restauration)')
+console.log('Restauré :', dest, '(ancien fichier gardé en .avant-restauration)')

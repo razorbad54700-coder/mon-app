@@ -320,7 +320,7 @@ export default function Home() {
     const addr = pub.url ?? api.getServerAddress()
     const text = `Rejoins mon serveur « ${server.name} » sur MonApp !\nAdresse du serveur : ${addr}\nCode d'invitation : ${server.invite}\n` + (pub.web ? "Tu peux ouvrir l'adresse directement dans ton navigateur, ou utiliser l'appli." : "Utilise l'appli MonApp et tape cette adresse.")
     void copyText(text).then((ok) => {
-      if (ok) { setToast('Invitation complète copiée : colle-la dans un message à ton ami ✅'); setTimeout(() => setToast(null), 4000) }
+      if (ok) { setToast('Invitation complète copiée : colle-la dans un message à ton ami'); setTimeout(() => setToast(null), 4000) }
       else window.prompt("La copie automatique est bloquée. Copie ce texte (Ctrl+C) et envoie-le à ton ami :", text)
     })
   }
@@ -642,9 +642,9 @@ export default function Home() {
       </aside>
 
       <div className="mobnav">
-        <button className={view === 'channels' ? '' : 'ghost'} onClick={() => setView('channels')}>Salons</button>
-        <button className={view === 'main' ? '' : 'ghost'} onClick={() => setView('main')}>Chat{totalUnread > 0 && <span className="badge">{totalUnread}</span>}</button>
-        <button className={view === 'members' ? '' : 'ghost'} onClick={() => setView('members')}>Membres</button>
+        <button className={view === 'channels' ? 'on' : ''} aria-current={view === 'channels' ? 'page' : undefined} onClick={() => setView('channels')}>Salons</button>
+        <button className={view === 'main' ? 'on' : ''} aria-current={view === 'main' ? 'page' : undefined} onClick={() => setView('main')}>Chat{totalUnread > 0 && <span className="badge">{totalUnread}</span>}</button>
+        <button className={view === 'members' ? 'on' : ''} aria-current={view === 'members' ? 'page' : undefined} onClick={() => setView('members')}>Membres</button>
       </div>
 
       {server && opened && (

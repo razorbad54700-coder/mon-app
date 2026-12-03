@@ -57,7 +57,7 @@ export default function ServerExtras({ server, run }: { server: api.ServerInfo; 
         <select value={hChan} onChange={(e) => setHChan(e.target.value)}>
           {server.channels.filter((c) => c.type === 'text').map((c) => <option key={c.id} value={c.id}># {c.name}</option>)}
         </select>
-        <button className="small" disabled={!hName.trim() || !hChan} onClick={() => void run(async () => { const h = await api.createWebhook(server.id, hChan, hName.trim()); setHName(''); setShown(h.id); await loadH() }, 'Webhook créé ✅')}>Créer</button>
+        <button className="small" disabled={!hName.trim() || !hChan} onClick={() => void run(async () => { const h = await api.createWebhook(server.id, hChan, hName.trim()); setHName(''); setShown(h.id); await loadH() }, 'Webhook créé')}>Créer</button>
       </div>
       {hooks.map((h) => (
         <div key={h.id} className="modline" style={{ display: 'block' }}>
@@ -65,7 +65,7 @@ export default function ServerExtras({ server, run }: { server: api.ServerInfo; 
             <span><b>🤖 {h.name}</b> <span className="muted">→ #{server.channels.find((c) => c.id === h.channelId)?.name ?? '?'}</span></span>
             <span>
               <button className="small ghost" onClick={() => setShown(shown === h.id ? null : h.id)}>{shown === h.id ? 'Masquer' : 'Afficher l’adresse'}</button>{' '}
-              <button className="small danger" onClick={() => { if (confirm(`Supprimer le webhook ${h.name} ?`)) void run(async () => { await api.deleteWebhook(server.id, h.id); await loadH() }, 'Webhook supprimé ✅') }}>Supprimer</button>
+              <button className="small danger" onClick={() => { if (confirm(`Supprimer le webhook ${h.name} ?`)) void run(async () => { await api.deleteWebhook(server.id, h.id); await loadH() }, 'Webhook supprimé') }}>Supprimer</button>
             </span>
           </div>
           {shown === h.id && (

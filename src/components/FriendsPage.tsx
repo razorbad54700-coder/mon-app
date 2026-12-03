@@ -54,7 +54,7 @@ export default function FriendsPage({ onOpenDm }: { onOpenDm: (userId: string) =
       {msg && <div className={msg.ok ? 'toast' : 'banner'} style={{ position: 'static' }} onClick={() => setMsg(null)}>{msg.text}</div>}
       <div className="friends">
         {tab === 'add' && (
-          <form onSubmit={(e) => { e.preventDefault(); const n = name.trim(); if (n) void run(async () => { await api.addFriend(n); setName('') }, `Demande envoyée à ${n} ✅`) }}>
+          <form onSubmit={(e) => { e.preventDefault(); const n = name.trim(); if (n) void run(async () => { await api.addFriend(n); setName('') }, `Demande envoyée à ${n}`) }}>
             <h2>Ajouter un ami</h2>
             <p className="muted">Tape son pseudo exact (les majuscules n&apos;ont pas d&apos;importance).</p>
             <div className="row"><input value={name} onChange={(e) => setName(e.target.value)} placeholder="Pseudo" maxLength={40} /><button disabled={!name.trim()}>Envoyer</button></div>

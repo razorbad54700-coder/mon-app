@@ -267,7 +267,7 @@ export default function ChatView({
     if (!v || !Number.isFinite(n) || n < 1) return
     void run(async () => {
       await api.addReminder({ in: Math.round(n), text: (m.content || '[message]').slice(0, 150), channelId, serverId: server.id, messageId: m.id })
-      setError(`⏰ Je te le rappelle dans ${Math.round(n)} min ✅`)
+      setError(`⏰ Je te le rappelle dans ${Math.round(n)} min`)
     })
   }
 
@@ -285,7 +285,7 @@ export default function ChatView({
       <div className="chat-head">
         {compact ? <><Icon name="message" size={20} /><span>Discussion · {channel.name}</span></> : dm ? <><Avatar url={dm.avatar_url} name={dm.username} size={24} status={dm.status} /><span>{api.displayName(dm)}</span></> : <><Icon name={channel.readonly ? 'megaphone' : 'hash'} size={22} /><span>{channel.name}</span>{channel.topic && <span className="muted">| {channel.topic}</span>}{channel.slowmode > 0 && <span className="muted">· mode lent {channel.slowmode}s</span>}{channel.nsfw && <span className="pill">18+</span>}</>}
         <span style={{ flex: 1 }} />
-        {!dm && !compact && perms.manage_messages && <button className="iconbtn" title="Supprimer les derniers messages du salon" onClick={() => void (async () => { const n = await askText('Combien de messages supprimer ? (1 à 100)', '10'); if (n && confirm(`Supprimer les ${n} derniers messages de ce salon ?`)) void run(async () => { const r = await api.purgeChannel(channelId, Number(n)); setError(`${r.deleted} message(s) supprimé(s) ✅`); await load() }) })()}><Icon name="trash" size={20} /></button>}
+        {!dm && !compact && perms.manage_messages && <button className="iconbtn" title="Supprimer les derniers messages du salon" onClick={() => void (async () => { const n = await askText('Combien de messages supprimer ? (1 à 100)', '10'); if (n && confirm(`Supprimer les ${n} derniers messages de ce salon ?`)) void run(async () => { const r = await api.purgeChannel(channelId, Number(n)); setError(`${r.deleted} message(s) supprimé(s)`); await load() }) })()}><Icon name="trash" size={20} /></button>}
         {!dm && !compact && <button className={'iconbtn' + (panel === 'pins' ? ' sel' : '')} title="Messages épinglés" onClick={() => void openPins()}><Icon name="pin" size={20} /></button>}
         {!dm && !compact && <button className={'iconbtn' + (panel === 'search' ? ' sel' : '')} title="Rechercher dans le serveur" onClick={() => setPanel(panel === 'search' ? null : 'search')}><Icon name="search" size={20} /></button>}
       </div>
@@ -422,7 +422,7 @@ export default function ChatView({
                     {perms.add_reactions && <button className="iconbtn" title="Ajouter une réaction" onClick={() => setReactFor(m.id)}><Icon name="smile" size={18} /></button>}
                     {perms.send_messages && <button className="iconbtn" title="Répondre" onClick={() => { setReplyTo(m); setActive(null); taRef.current?.focus() }}><Icon name="reply" size={18} /></button>}
                     {m.author.id === me.id && !m.clip_url && <button className="iconbtn" title="Modifier" onClick={() => { setEditing({ id: m.id, text: m.content }); setActive(null) }}><Icon name="edit" size={18} /></button>}
-                    {!dm && m.author.id !== me.id && !m.system && <button className="iconbtn" title="Signaler aux modérateurs" onClick={() => void (async () => { const r = await askText('Pourquoi signaler ce message ?'); if (r !== null) void run(async () => { await api.reportMessage(channelId, m.id, r); setError('Signalement envoyé aux modérateurs ✅') }) })()}><Icon name="block" size={18} /></button>}
+                    {!dm && m.author.id !== me.id && !m.system && <button className="iconbtn" title="Signaler aux modérateurs" onClick={() => void (async () => { const r = await askText('Pourquoi signaler ce message ?'); if (r !== null) void run(async () => { await api.reportMessage(channelId, m.id, r); setError('Signalement envoyé aux modérateurs') }) })()}><Icon name="block" size={18} /></button>}
                     {!dm && !m.system && !m.bot && <button className="iconbtn" title="Ouvrir / créer un fil de discussion" onClick={() => { setActive(null); setThread(m) }}><Icon name="message" size={18} /></button>}
                     {!m.system && <button className="iconbtn" title="Me le rappeler plus tard" onClick={() => { setActive(null); void remindMe(m) }}><Icon name="bell" size={18} /></button>}
                     {m.content && !m.system && <button className="iconbtn" title="Traduire en français" onClick={() => setTranslated((t) => ({ ...t, [m.id]: !t[m.id] }))}><Icon name="swap" size={18} /></button>}

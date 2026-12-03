@@ -67,7 +67,7 @@ export default function ServerSettings({
   const [tab, setTab] = useState<Tab>(visible[0]?.[0] ?? 'general')
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
-  async function run(fn: () => Promise<unknown>, okText = 'Enregistré ✅') {
+  async function run(fn: () => Promise<unknown>, okText = 'Enregistré') {
     try {
       await fn()
       await onRefresh()
@@ -144,7 +144,7 @@ export default function ServerSettings({
     if (!dur) return setMsg({ ok: false, text: 'Fichier audio illisible.' })
     if (dur > 6) return setMsg({ ok: false, text: 'Son trop long (6 secondes max).' })
     const data = await api.fileToDataUrl(f)
-    void run(() => api.addSound(server.id, sName || f.name.replace(/\.[^.]+$/, '').slice(0, 24), sEmoji, data), 'Son ajouté ✅')
+    void run(() => api.addSound(server.id, sName || f.name.replace(/\.[^.]+$/, '').slice(0, 24), sEmoji, data), 'Son ajouté')
     setSName('')
   }
 
@@ -178,11 +178,11 @@ export default function ServerSettings({
             <textarea rows={3} maxLength={300} value={desc} onChange={(e) => setDesc(e.target.value)} />
             <div className="row" style={{ marginTop: 14, flexWrap: 'wrap' }}>
               <button onClick={() => void run(() => api.updateServer(server.id, { name, description: desc, ...(icon !== undefined ? { icon } : {}) }))}>Enregistrer</button>
-              <button className="ghost" onClick={() => void run(() => api.resetInvite(server.id), 'Nouveau code généré ✅')}>Nouveau code d&apos;invitation</button>
+              <button className="ghost" onClick={() => void run(() => api.resetInvite(server.id), 'Nouveau code généré')}>Nouveau code d&apos;invitation</button>
             </div>
             <label>Transférer la propriété</label>
             {server.isOwner ? (
-              <select value="" onChange={(e) => { const m = members.find((x) => x.id === e.target.value); if (m && confirm(`Donner le serveur à ${m.username} ? Tu ne seras plus propriétaire.`)) void run(() => api.transferServer(server.id, m.id), 'Propriété transférée ✅') }}>
+              <select value="" onChange={(e) => { const m = members.find((x) => x.id === e.target.value); if (m && confirm(`Donner le serveur à ${m.username} ? Tu ne seras plus propriétaire.`)) void run(() => api.transferServer(server.id, m.id), 'Propriété transférée') }}>
                 <option value="">Choisir un membre…</option>
                 {members.filter((m) => m.id !== meId).map((m) => <option key={m.id} value={m.id}>{api.displayName(m)}</option>)}
               </select>
@@ -223,15 +223,15 @@ export default function ServerSettings({
                   </button>
                   {r.rank < myRank && (
                     <>
-                      <button className="small ghost" title="Monter" onClick={() => void run(() => api.moveRole(server.id, r.id, 'up'), 'Ordre modifié ✅')}>↑</button>
-                      <button className="small ghost" title="Descendre" onClick={() => void run(() => api.moveRole(server.id, r.id, 'down'), 'Ordre modifié ✅')}>↓</button>
+                      <button className="small ghost" title="Monter" onClick={() => void run(() => api.moveRole(server.id, r.id, 'up'), 'Ordre modifié')}>↑</button>
+                      <button className="small ghost" title="Descendre" onClick={() => void run(() => api.moveRole(server.id, r.id, 'down'), 'Ordre modifié')}>↓</button>
                     </>
                   )}
                 </div>
               ))}
               <button className="ghost" onClick={() => void run(async () => {
                 await api.createRole(server.id, { name: 'Nouveau rôle', color: '#7c5cff', hoist: false, permissions: {} })
-              }, 'Rôle créé ✅')}>+ Nouveau rôle</button>
+              }, 'Rôle créé')}>+ Nouveau rôle</button>
               <p className="muted">Plus un rôle est haut, plus il a de pouvoir sur ceux du dessous.</p>
             </div>
             <div className="role-edit">
@@ -254,7 +254,7 @@ export default function ServerSettings({
                     ? api.updateServer(server.id, { everyone: { permissions: rPerms } })
                     : api.updateRole(server.id, sel, { name: rName, color: rColor, hoist: rHoist, permissions: rPerms }))}>Enregistrer</button>
                   {sel !== 'everyone' && (
-                    <button className="danger" onClick={() => { if (confirm(`Supprimer le rôle ${rName} ?`)) void run(async () => { await api.deleteRole(server.id, sel); setSel('everyone') }, 'Rôle supprimé ✅') }}>Supprimer</button>
+                    <button className="danger" onClick={() => { if (confirm(`Supprimer le rôle ${rName} ?`)) void run(async () => { await api.deleteRole(server.id, sel); setSel('everyone') }, 'Rôle supprimé') }}>Supprimer</button>
                   )}
                 </div>
               )}
@@ -292,7 +292,7 @@ export default function ServerSettings({
                     <label>Messages éphémères : supprimés automatiquement après … heures (0 = jamais)</label>
                     <div className="row">
                       <input type="number" min={0} max={8760} value={cTtl} onChange={(e) => setCTtl(Number(e.target.value))} />
-                      <button className="small ghost" onClick={() => void run(() => api.setChannelTtl(ch.id, cTtl), cTtl ? `Les messages disparaîtront après ${cTtl} h ✅` : 'Messages conservés ✅')}>Appliquer</button>
+                      <button className="small ghost" onClick={() => void run(() => api.setChannelTtl(ch.id, cTtl), cTtl ? `Les messages disparaîtront après ${cTtl} h` : 'Messages conservés')}>Appliquer</button>
                     </div>
                   </>
                 )}
@@ -310,13 +310,13 @@ export default function ServerSettings({
                   ))}
                 </div>
                 <div className="row" style={{ marginTop: 14 }}>
-                  <button className="ghost" onClick={() => void run(() => api.moveChannel(server.id, ch.id, 'up'), 'Salon remonté ✅')}>↑ Monter</button>
-                  <button className="ghost" onClick={() => void run(() => api.moveChannel(server.id, ch.id, 'down'), 'Salon descendu ✅')}>↓ Descendre</button>
+                  <button className="ghost" onClick={() => void run(() => api.moveChannel(server.id, ch.id, 'up'), 'Salon remonté')}>↑ Monter</button>
+                  <button className="ghost" onClick={() => void run(() => api.moveChannel(server.id, ch.id, 'down'), 'Salon descendu')}>↓ Descendre</button>
                 </div>
                 <div className="row" style={{ marginTop: 14 }}>
                   <button onClick={() => void run(() => api.patchChannelExtra(server.id, ch.id, { name: cName, topic: cTopic, category: cCat, roles: cRoles, ...(ch.type === 'text' ? { slowmode: cSlow, readonly: cRO, nsfw: cNsfw } : { userLimit: cLimit }) }))}>Enregistrer</button>
                   {server.channels.length > 1 && (
-                    <button className="danger" onClick={() => { if (confirm(`Supprimer ${ch.name} ?`)) void run(async () => { await api.deleteChannel(server.id, ch.id); setChSel(server.channels.find((c) => c.id !== ch.id)?.id ?? '') }, 'Salon supprimé ✅') }}>Supprimer</button>
+                    <button className="danger" onClick={() => { if (confirm(`Supprimer ${ch.name} ?`)) void run(async () => { await api.deleteChannel(server.id, ch.id); setChSel(server.channels.find((c) => c.id !== ch.id)?.id ?? '') }, 'Salon supprimé') }}>Supprimer</button>
                   )}
                 </div>
               </>
@@ -331,7 +331,7 @@ export default function ServerSettings({
               <div key={s.id} className="row" style={{ marginBottom: 6 }}>
                 <span style={{ fontSize: 20 }}>{s.emoji}</span><span className="grow">{s.name}</span>
                 <button className="small ghost" onClick={() => void new Audio(s.url).play()}>▶</button>
-                <button className="small danger" onClick={() => void run(() => api.deleteSound(server.id, s.id), 'Son supprimé ✅')}>✕</button>
+                <button className="small danger" onClick={() => void run(() => api.deleteSound(server.id, s.id), 'Son supprimé')}>✕</button>
               </div>
             ))}
             <label>Ajouter un son</label>
@@ -349,7 +349,7 @@ export default function ServerSettings({
             {bans.map((b) => (
               <div key={b.userId} className="row" style={{ marginBottom: 6 }}>
                 <span className="grow">{b.username} {b.reason && <small className="muted">— {b.reason}</small>} <small className="muted">{b.until ? `(jusqu'au ${new Date(b.until).toLocaleString('fr-FR')})` : '(définitif)'}</small></span>
-                <button className="small ghost" onClick={() => void run(async () => { await api.unban(server.id, b.userId); setBans(await api.listBans(server.id)) }, 'Débanni ✅')}>Débannir</button>
+                <button className="small ghost" onClick={() => void run(async () => { await api.unban(server.id, b.userId); setBans(await api.listBans(server.id)) }, 'Débanni')}>Débannir</button>
               </div>
             ))}
           </div>

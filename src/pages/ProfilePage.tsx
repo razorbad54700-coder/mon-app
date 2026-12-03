@@ -98,7 +98,7 @@ export default function ProfilePage() {
       })
       setNewAvatar(undefined)
       setNewBanner(undefined)
-      setMsg({ ok: true, text: 'Profil enregistré ✅' })
+      setMsg({ ok: true, text: 'Profil enregistré' })
     } catch (e2) {
       err(e2)
     }

@@ -41,7 +41,7 @@ export default function MicTest() {
   return (
     <div className="mictest">
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <span className="muted">{on ? (open ? 'Ta voix passe ✅' : 'Silence (coupé)') : 'Teste ton micro pour régler le seuil.'}</span>
+        <span className="muted">{on ? (open ? 'Ta voix passe' : 'Silence (coupé)') : 'Teste ton micro pour régler le seuil.'}</span>
         <button className="small ghost" onClick={() => (on ? stop() : void start())}>{on ? 'Arrêter le test' : 'Tester le micro'}</button>
       </div>
       <div className="mt-bar"><div className={'mt-fill' + (open ? ' open' : '')} style={{ width: pos(level) + '%' }} /><div className="mt-thr" style={{ left: pos(prefs.gateThreshold) + '%' }} /></div>
