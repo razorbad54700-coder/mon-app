@@ -26,7 +26,7 @@ export function startEvents() {
   if (!base || !token) return
   const es = new EventSource(`${base}/api/events?token=${encodeURIComponent(token)}`)
   source = es
-  for (const type of ['message', 'message_deleted', 'reaction', 'refresh', 'voice', 'signal', 'sound', 'notice', 'message_edited', 'mention', 'social', 'founder_arrive', 'voice_invite', 'voice_move', 'reminder']) {
+  for (const type of ['message', 'message_deleted', 'reaction', 'refresh', 'voice', 'signal', 'sound', 'notice', 'message_edited', 'mention', 'social', 'founder_arrive', 'voice_invite', 'voice_move', 'reminder', 'arcade', 'arcade_fx']) {
     es.addEventListener(type, (ev) => {
       let data: unknown = {}
       try {

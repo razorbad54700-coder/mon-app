@@ -423,7 +423,7 @@ ${row('Dernière sauvegarde', i.lastBackup ? new Date(i.lastBackup).toLocaleStri
 
   // ---- Sondages ----
   function createPoll(s, channel, user, question, options, multi, hours) {
-    if (channel.type !== 'text') throw bad('Choisis un salon texte.')
+    if (channel.type !== 'text' && channel.type !== 'voice') throw bad('Choisis un salon texte ou vocal.')
     const q = plainLine(question, 200, 'Question')
     if (!q) throw bad('Question vide.')
     if (!Array.isArray(options) || options.length < 2 || options.length > 10) throw bad('Un sondage a 2 à 10 choix.')
@@ -824,7 +824,7 @@ ${row('Dernière sauvegarde', i.lastBackup ? new Date(i.lastBackup).toLocaleStri
       const b = await readBody(req)
       const s = X.findChannelServer(user, String(b.channelId))
       const ch = X.channelOf(s, String(b.channelId))
-      if (ch.type !== 'text') throw bad('Choisis un salon texte.')
+      if (ch.type !== 'text' && ch.type !== 'voice') throw bad('Choisis un salon texte ou vocal.')
       const content = freeText(b.content, s.settings.maxMessageLength, 'Message')
       if (!content) throw bad('Message vide.')
       const at = Number(b.at)
@@ -896,7 +896,7 @@ ${row('Dernière sauvegarde', i.lastBackup ? new Date(i.lastBackup).toLocaleStri
     if ((m = /^\/api\/channels\/([\w-]+)\/voice-notes$/.exec(p)) && method === 'POST') {
       const s = X.findChannelServer(user, m[1])
       const channel = X.channelOf(s, m[1])
-      if (channel.type !== 'text') throw bad('Choisis un salon texte.')
+      if (channel.type !== 'text' && channel.type !== 'voice') throw bad('Choisis un salon texte ou vocal.')
       X.checkCanPost(s, user, channel, 'attach_files', '')
       const type = String(req.headers['content-type'] || '').split(';')[0].trim()
       const ext = VN_TYPE[type]

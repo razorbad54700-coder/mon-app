@@ -80,27 +80,15 @@ export default function Home() {
 
   const server = selId === '__home' ? null : servers.find((s) => s.id === selId) ?? servers[0] ?? null
 
-  // Le fondateur : annonce spectaculaire à CHAQUE arrivée sur un serveur.
-  //  - chez lui : la cinématique repart de zéro (nouvelle clé = tout l'état est réinitialisé) à chaque changement de serveur,
-  //    y compris quand il repasse par l'Accueil puis revient ; elle ne recouvre pas l'accueil royal du début de session ;
-  //  - chez les autres membres : le serveur la diffuse (au plus une fois par minute et par serveur, pour ne pas les harceler).
-  const curServerId = server?.id
-  const playArrival = useCallback((name: string) => {
-    if (profile?.founder) setArrival({ server: name, who: profile.username, k: Date.now() })
-  }, [profile?.founder, profile?.username])
-  useEffect(() => {
-    if (!profile?.founder || !curServerId) return
-    void api.founderArrive(curServerId).catch(() => undefined)
-    if (arrival?.welcome) return // l'accueil royal est en cours : on ne le recouvre pas
-    playArrival(servers.find((x) => x.id === curServerId)?.name ?? '')
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [curServerId, profile?.founder])
-  // Et un accueil royal à la connexion
-  useEffect(() => {
-    if (!profile?.founder) return
-    try { if (sessionStorage.getItem('founderWelcome')) return; sessionStorage.setItem('founderWelcome', '1') } catch { /* ignoré */ }
-    setArrival({ server: '', who: profile.username, welcome: true, k: Date.now() })
-  }, [profile?.founder, profile?.username])
+  // Arrivée du fondateur : jamais automatique. Le bouton 👑 « Annoncer mon arrivée » la déclenche chez tous les connectés
+  // (le serveur la diffuse, le fondateur la voit aussi : même chemin pour tout le monde).
+  const [announcing, setAnnouncing] = useState(false)
+  const announceArrival = useCallback(async () => {
+    if (announcing) return
+    setAnnouncing(true)
+    try { await api.founderAnnounce(server?.id) } catch { /* hors ligne : rien à faire */ }
+    setTimeout(() => setAnnouncing(false), 5000)
+  }, [announcing, server?.id])
   const channel = server?.channels.find((c) => c.id === chanId) ?? server?.channels[0] ?? null
   const serverId = server?.id ?? null
   const perms = server?.perms ?? {}
@@ -208,7 +196,7 @@ export default function Home() {
       } else if (type === 'voice') {
         void latest.current.refreshServers()
       } else if (type === 'founder_arrive') {
-        if (data.userId !== open.current.me) setArrival({ server: data.serverName, who: data.username, k: Date.now() }) // le fondateur voit déjà la sienne en local
+        setArrival({ server: data.serverName, who: data.username, k: Date.now() })
       } else if (type === 'voice_invite') {
         playUi('invite')
         setInvite({ id: data.id, from: data.from, serverName: data.serverName, channelName: data.channelName, founder: Boolean(data.founder) })
@@ -373,9 +361,14 @@ export default function Home() {
           {pending + dms.reduce((a, d) => a + d.unread, 0) > 0 && <span className="badge">{pending + dms.reduce((a, d) => a + d.unread, 0)}</span>}
         </button>
         {profile.founder && (
-          <Link to="/admin" className="rail-btn admin-btn" title="Panneau Fondateur · Mode Dieu" aria-label="Ouvrir le panneau d’administration">
-            <span aria-hidden="true">👑</span>
-          </Link>
+          <>
+            <Link to="/admin" className="rail-btn admin-btn" title="Panneau Fondateur · Mode Dieu" aria-label="Ouvrir le panneau d’administration">
+              <span aria-hidden="true">👑</span>
+            </Link>
+            <button className={'rail-btn arrival-btn' + (announcing ? ' busy' : '')} disabled={announcing} title="Annoncer mon arrivée (animation 3D visible par tous les connectés)" aria-label="Annoncer mon arrivée à tous les connectés" onClick={() => void announceArrival()}>
+              <span aria-hidden="true">✨</span>
+            </button>
+          </>
         )}
         <div className="rail-sep" />
         {servers.map((s) => (
@@ -383,7 +376,7 @@ export default function Home() {
             key={s.id}
             className={'rail-btn' + (s.id === server?.id ? ' active' : '') + ((s.boost?.level ?? 0) >= 2 ? ' boosted' : '')}
             title={s.name}
-            onClick={() => { if (s.id === server?.id) playArrival(s.name); setSelId(s.id); setChanId(null); setView('channels'); setOpenMember(null); setMenu(false) }}
+            onClick={() => { setSelId(s.id); setChanId(null); setView('channels'); setOpenMember(null); setMenu(false) }}
           >
             {s.icon_url ? <img src={s.icon_url} alt={s.name} className="rail-icon" /> : [...s.name][0]?.toUpperCase()}
             {(s.boost?.level ?? 0) > 0 && <span className={'rail-boost l' + s.boost?.level} title={`Niveau ${s.boost?.level}`}><Icon name="rocket" size={10} /></span>}

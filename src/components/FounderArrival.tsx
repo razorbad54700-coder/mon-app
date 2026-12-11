@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { startFounderFx } from '../lib/founderFx'
+import { startFounder3D, F3D_DURATION, F3D_IMPACT } from '../lib/founder3d'
 import { playFounderSound } from '../lib/founderSound'
 import { getPrefs } from '../lib/prefs'
 
@@ -64,7 +65,9 @@ export default function FounderArrival({ server, who, welcome, onDone }: { serve
   const canvas = useRef<HTMLCanvasElement>(null)
   const crown = useRef<HTMLDivElement>(null)
   const flash = useRef<HTMLDivElement>(null)
+  const canvas3d = useRef<HTMLCanvasElement>(null)
   const [leaving, setLeaving] = useState(false)
+  const [is3d, setIs3d] = useState(false)
   const doneRef = useRef(onDone)
   doneRef.current = onDone
   const reduced = typeof document !== 'undefined' && document.documentElement.dataset.motion === 'reduced'
@@ -74,14 +77,23 @@ export default function FounderArrival({ server, who, welcome, onDone }: { serve
   useEffect(() => {
     let stopSound: () => void = () => undefined
     let stopFx: () => void = () => undefined
-    try { if (getPrefs().uiSounds !== false) stopSound = playFounderSound(reduced ? 0.2 : IMPACT, Math.max(0.2, getPrefs().outputVolume / 100)) } catch { /* ignoré */ }
-    if (!reduced && canvas.current) {
+    let total = reduced ? 3 : TOTAL
+    let impact = IMPACT
+    // Version 3D (WebGL) quand elle est disponible ; sinon on retombe sur la version 2D.
+    let scene: ReturnType<typeof startFounder3D> = null
+    if (!reduced && canvas3d.current) {
+      const fl = flash.current
+      scene = startFounder3D(canvas3d.current, (v) => { if (fl) { fl.style.transition = 'none'; fl.style.opacity = String(v); requestAnimationFrame(() => { fl.style.transition = 'opacity .9s ease-out'; fl.style.opacity = '0' }) } }, () => setLeaving(true))
+      if (scene) { setIs3d(true); total = F3D_DURATION; impact = F3D_IMPACT }
+    }
+    try { if (getPrefs().uiSounds !== false) stopSound = playFounderSound(reduced ? 0.2 : impact, Math.max(0.2, getPrefs().outputVolume / 100)) } catch { /* ignoré */ }
+    if (!reduced && !scene && canvas.current) {
       stopFx = startFounderFx(canvas.current, { impactAt: IMPACT, duration: TOTAL, shakeEl: stage.current, anchorEl: crown.current, flashEl: flash.current })
     }
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') close() }
     window.addEventListener('keydown', key)
-    const t = setTimeout(close, (reduced ? 3 : TOTAL) * 1000)
-    return () => { clearTimeout(t); window.removeEventListener('keydown', key); stopFx(); stopSound() }
+    const t = setTimeout(close, total * 1000)
+    return () => { clearTimeout(t); window.removeEventListener('keydown', key); stopFx(); stopSound(); scene?.stop() }
   }, [close, reduced])
 
   useEffect(() => {
@@ -91,13 +103,14 @@ export default function FounderArrival({ server, who, welcome, onDone }: { serve
   }, [leaving])
 
   const title = welcome ? 'BIENVENUE FONDATEUR' : 'LE FONDATEUR ARRIVE'
-  const t0 = IMPACT + 0.12
+  const t0 = (is3d ? F3D_IMPACT : IMPACT) + 0.12
   return (
-    <div className={'founder-arrival' + (leaving ? ' leaving' : '') + (reduced ? ' calm' : '')} onClick={close} role="alert" aria-label={title} style={{ ['--fa-impact' as string]: IMPACT + 's', ['--fa-total' as string]: TOTAL + 's' }}>
+    <div className={'founder-arrival' + (leaving ? ' leaving' : '') + (reduced ? ' calm' : '') + (is3d ? ' fa3d' : '')} onClick={close} role="alert" aria-label={title} style={{ ['--fa-impact' as string]: IMPACT + 's', ['--fa-total' as string]: TOTAL + 's' }}>
       <div className="fa-stage" ref={stage}>
         <div className="fa-bg" />
         <div className="fa-rays" /><div className="fa-rays r2" />
         <canvas className="fa-canvas" ref={canvas} />
+        <canvas className="fa-gl" ref={canvas3d} />
         <div className="fa-center">
           <div className="fa-crownwrap" ref={crown}><Crown /></div>
           <div className="fa-kicker"><i />{welcome ? 'LE ROYAUME T’ATTEND' : 'MEMBRE FONDATEUR'}<i /></div>

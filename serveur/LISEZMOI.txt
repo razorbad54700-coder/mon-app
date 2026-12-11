@@ -25,8 +25,8 @@ Mise à jour : remplacer les fichiers, jamais le dossier « data ».
 
 FICHIERS À RECOPIER LORS D'UNE MISE À JOUR
 ------------------------------------------
-server.js, extras.js, boutique.js, lancer-serveur.bat, lancer-serveur-avec-tunnel.bat et le dossier outils/.
-Les fichiers « extras.js » et « boutique.js » doivent se trouver à côté de « server.js » : le serveur ne démarre pas sans eux.
+server.js, extras.js, boutique.js, arcade.js, arcade-data.js, lancer-serveur.bat, lancer-serveur-avec-tunnel.bat et le dossier outils/.
+Les fichiers « extras.js », « boutique.js », « arcade.js » et « arcade-data.js » doivent se trouver à côté de « server.js » : le serveur ne démarre pas sans eux.
 Redémarrer ensuite le serveur. Les anciennes versions de l'application restent compatibles mais n'affichent pas les nouveautés.
 Le journal CHANGELOG.md indique, pour chaque version, si le serveur est concerné.
 

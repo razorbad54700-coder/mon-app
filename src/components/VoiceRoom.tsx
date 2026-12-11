@@ -10,6 +10,8 @@ import { HeadsetIcon, MicIcon } from './AnimIcons'
 import { SCREEN_PRESETS, setPrefs, usePrefs } from '../lib/prefs'
 import { canShareScreen, discardClip, joinVoice, leaveVoice, setScreenQuality, setStreamName, saveReplay, setUserVolume, startClip, startScreen, stopClip, stopScreen, toggleCamera, toggleDeafen, toggleMute, toggleScreenAudio, useVoice } from '../lib/voice'
 import { BUILTIN } from '../lib/sounds'
+import Arcade from './arcade/Arcade'
+import { useArcade } from '../lib/arcade'
 
 type Desktop = {
   getSources: () => Promise<{ id: string; name: string; thumb: string }[]>
@@ -110,6 +112,8 @@ export default function VoiceRoom({ server, channel, me, members, onChanged, sta
   const prefs = usePrefs()
   const [picker, setPicker] = useState(false)
   const [board, setBoard] = useState(false)
+  const [games, setGames] = useState(false)
+  const arcade = useArcade(channel.id).session
   const [caption, setCaption] = useState('')
   const [target, setTarget] = useState('')
   const [clipMsg, setClipMsg] = useState<string | null>(null)
@@ -327,6 +331,9 @@ export default function VoiceRoom({ server, channel, me, members, onChanged, sta
           )}
           {clipMsg && <div className="banner" onClick={() => setClipMsg(null)}>{clipMsg}</div>}
           <div className="voice-controls">
+            <button className={'vbtn' + (arcade && arcade.phase !== 'over' ? ' on' : '')} title={arcade ? `Partie en cours : ${arcade.name}` : 'Salle de jeux'} aria-label="Salle de jeux" onClick={() => setGames(true)}>
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 11h4M8 9v4" /><circle cx="15.5" cy="10" r=".6" /><circle cx="17.5" cy="12" r=".6" /><path d="M17.3 5H6.7a4 4 0 0 0-3.9 3.2l-1 5.4A3 3 0 0 0 4.7 17c.9 0 1.7-.4 2.2-1.1L8 14.5h8l1.1 1.4c.5.7 1.3 1.1 2.2 1.1a3 3 0 0 0 2.9-3.4l-1-5.4A4 4 0 0 0 17.3 5Z" /></svg>
+            </button>
             {!inRoom ? (
               <button className="vbtn join" disabled={v.connecting} onClick={() => void joinVoice(channel.id, me.id)}>
                 <Icon name="speaker" size={20} /> {v.connecting ? 'Connexion…' : v.channelId ? 'Changer pour ce salon' : 'Rejoindre le vocal'}
@@ -360,6 +367,7 @@ export default function VoiceRoom({ server, channel, me, members, onChanged, sta
         )}
       </div>
 
+      {games && <Arcade channelId={channel.id} channelName={channel.name} meId={me.id} onClose={() => setGames(false)} />}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
       {report && <ReportModal name={report.name} onClose={() => setReport(null)} onSend={async (reason) => { try { await api.reportStream(report.userId, reason); setClipMsg('Signalement envoyé, merci') } catch (e) { setClipMsg(e instanceof Error ? e.message : 'Erreur') } }} />}
       {invite && <InviteVoiceModal server={server} channel={channel} me={me} members={members} inVoice={list.map((p) => p.userId)} onClose={() => setInvite(false)} />}

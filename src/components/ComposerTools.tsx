@@ -1,5 +1,7 @@
 // Outils du champ de message : sondage, message vocal, envoi programmé, jeux, rappels.
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import Arcade from './arcade/Arcade'
 import * as api from '../lib/api'
 import Icon from './Icon'
 import { startRecording, type Recorder, type Recording } from '../lib/recorder'
@@ -10,13 +12,15 @@ const fmtDate = (t: number) => new Date(t).toLocaleString('fr-FR', { day: '2-dig
 const localInput = (t: number) => { const d = new Date(t - new Date(t).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16) }
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  return (
+  // Rendue dans <body> : dans le panneau de discussion d'un salon vocal (étroit, avec ses propres couches), la fenêtre était coupée.
+  return createPortal(
     <div className="overlay" onMouseDown={onClose}>
       <div className="modal sm" onMouseDown={(e) => e.stopPropagation()}>
         <h3>{title}</h3>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
@@ -80,7 +84,7 @@ function GameModal({ channelId, members, me, onClose, onDone, notice }: { channe
     } catch (e) { setErr(errMsg(e)) }
   }
   return (
-    <Modal title="🎮 Mini-jeux" onClose={onClose}>
+    <Modal title="Jeux rapides" onClose={onClose}>
       <div className="muted" style={{ marginBottom: 8 }}>Les victoires rapportent des pièces (100 🪙 max par jour avec les jeux).</div>
       <button style={{ width: '100%' }} onClick={() => void start('/quiz')}>🧠 Lancer un quiz (le plus rapide gagne)</button>
       <label>Défier quelqu&apos;un</label>
@@ -125,7 +129,7 @@ export function ComposerMenu({ channelId, members, me, text, onMessage, notice, 
   onMessage: (m: api.Message) => void; notice: (s: string) => void; onVoice: () => void
 }) {
   const [open, setOpen] = useState(false)
-  const [modal, setModal] = useState<null | 'poll' | 'schedule' | 'game' | 'list'>(null)
+  const [modal, setModal] = useState<null | 'poll' | 'schedule' | 'game' | 'list' | 'arcade'>(null)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
@@ -141,7 +145,8 @@ export function ComposerMenu({ channelId, members, me, text, onMessage, notice, 
         <div className="cmenu">
           {item('grid', 'Sondage', () => setModal('poll'))}
           {item('mic', 'Message vocal', onVoice)}
-          {item('gamepad', 'Mini-jeux', () => setModal('game'))}
+          {item('gamepad', 'Salle de jeux', () => setModal('arcade'))}
+          {item('gamepad', 'Jeux rapides (message)', () => setModal('game'))}
           {item('calendar', 'Programmer ce message', () => setModal('schedule'))}
           {item('bell', 'Mes rappels / programmés', () => setModal('list'))}
           <div className="muted cmenu-hint">Commandes : /aide</div>
@@ -150,6 +155,7 @@ export function ComposerMenu({ channelId, members, me, text, onMessage, notice, 
       {modal === 'poll' && <PollModal channelId={channelId} onClose={() => setModal(null)} onDone={onMessage} />}
       {modal === 'schedule' && <ScheduleModal channelId={channelId} text={text} onClose={() => setModal(null)} notice={notice} />}
       {modal === 'game' && <GameModal channelId={channelId} members={members} me={me} onClose={() => setModal(null)} onDone={onMessage} notice={notice} />}
+      {modal === 'arcade' && <Arcade channelId={channelId} meId={me} onClose={() => setModal(null)} />}
       {modal === 'list' && <ListModal onClose={() => setModal(null)} />}
     </div>
   )

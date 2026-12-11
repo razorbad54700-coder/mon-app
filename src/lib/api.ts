@@ -591,7 +591,7 @@ export function isNewer(a: string, b: string): boolean {
 }
 
 // ---------- Fondateur ----------
-export const founderArrive = (serverId: string, force = false) => call<{ announced: boolean }>('POST', `/servers/${serverId}/arrive`, { force })
+export const founderAnnounce = (serverId?: string) => call<{ announced: boolean; viewers?: number }>('POST', '/founder/announce', { serverId })
 export type AdminOverview = {
   users: number; online: number; servers: number; messages: number; voiceNow: number; uptimeSec: number; signupCode: string | null; reports?: number
   shop: { id: string; name: string; emoji: string; slot: string; exclusive: boolean; rarity?: string; fam?: string | null; pal?: string | null; price?: number }[]
@@ -727,3 +727,17 @@ export const adminBackupNow = () => call<{ backups: { file: string; bytes: numbe
 export const adminRestart = () => call('POST', '/admin/restart')
 export const adminStatus = () => call<{ online: number; users: number; servers: number; inVoice: number; filesMo: number; quotaMo: number; uptime: number; version: string }>('GET', '/admin/status')
 export const serverStatusUrl = () => `${getServerAddress()}/status`
+
+// ---------- Salle de jeux ----------
+export type ArcadePlayer = { id: string; name: string; left: boolean; score: number }
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type ArcadeSession = { id: string; channelId: string; game: string; variant: string; name: string; host: string; phase: 'lobby' | 'play' | 'over'; msg: string; winners: string[]; min: number; max: number; lateJoin: boolean; created: number; now: number; players: ArcadePlayer[]; st: any }
+export type ArcadeGame = { id: string; name: string; icon: string; cat: string; desc: string; min: number; max: number; variants?: { id: string; name: string }[] }
+export type ArcadeSolo = { id: string; name: string; max: number; lower: boolean }
+export const arcadeGames = () => call<{ games: ArcadeGame[]; solo: ArcadeSolo[] }>('GET', '/arcade/games')
+export const arcadeCurrent = (cid: string) => call<{ session: ArcadeSession | null }>('GET', `/channels/${cid}/arcade`)
+export const arcadeCreate = (cid: string, game: string, variant?: string, difficulty?: string) => call<{ session: ArcadeSession }>('POST', `/channels/${cid}/arcade`, { game, variant, difficulty })
+export const arcadeDo = (sid: string, what: 'join' | 'leave' | 'start' | 'close') => call<{ ok: boolean }>('POST', `/arcade/${sid}/${what}`, {})
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const arcadeAct = (sid: string, a: Record<string, any>) => call<{ ok: boolean }>('POST', `/arcade/${sid}/act`, a)
+export const arcadeBest = (game: string) => call<{ game: string; lower: boolean; rows: { userId: string; name: string; score: number; at: number }[] }>('GET', `/arcade/best?game=${encodeURIComponent(game)}`)

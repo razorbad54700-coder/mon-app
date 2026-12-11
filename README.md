@@ -19,7 +19,8 @@ Le projet comprend deux parties indépendantes :
 **Communauté**
 - Rôles hiérarchisés (20 permissions), salons privés, catégories, mode Communauté, événements, boosts de serveur.
 - Modération : pauses, avertissements, notes, signalements, filtre automatique, verrouillage anti-raid, journal d'audit.
-- Webhooks, XP et niveaux avec rôles par palier, classements, mini-jeux.
+- Webhooks, XP et niveaux avec rôles par palier, classements.
+- Salle de jeux en direct dans chaque salon : 36 jeux et plus de 118 variantes (plateau, quiz, mots, dessin, undercover, défis d'adresse 2D et jeux 3D) avec classements.
 
 **Personnalisation**
 - Profil : bannière, pseudo en dégradé animé, polices, cadres d'avatar, titres, effets de profil, jeux, liens.
@@ -58,12 +59,14 @@ src/
   pages/        écrans (accueil, profil, boutique, classements, administration)
   components/   vue de salon, salon vocal, fiches, fenêtres, menus
   lib/          api, voix (WebRTC), porte de bruit, cosmétiques, comptes, préférences
-  *.css         index → ui → anim → oled → polish (ordre de chargement)
+  *.css         index → ui → anim → oled → polish → arcade (ordre de chargement)
 electron/       processus principal, préchargement, overlay en jeu
 serveur/
   server.js     API, SSE, voix, comptes, serveurs, messages
   extras.js     sauvegardes, page d'état, quotas, fonctions étendues
   boutique.js   catalogue et feuille de style des cosmétiques
+  arcade.js     salle de jeux : moteurs de parties, sessions, scores
+  arcade-data.js  questions, mots, drapeaux et phrases des jeux
   outils/       restauration, adresse fixe, hachage du compte administrateur
 ```
 

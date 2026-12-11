@@ -539,3 +539,15 @@ html[data-motion="reduced"] .rail-btn.admin-btn, html[data-motion="reduced"] .go
 .qs-item.on, .qs-item:hover { background: var(--accent); color: #fff; }
 .qs-item small { margin-left: auto; opacity: .7; }
 .qs-foot { padding: 7px 14px; font-size: 12px; color: var(--muted); border-top: 1px solid #ffffff14; }
+
+/* ---------- Arrivée du fondateur : version 3D (WebGL) ---------- */
+.fa-gl { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; display: none; }
+.fa3d .fa-gl { display: block; }
+.fa3d .fa-canvas, .fa3d .fa-crownwrap, .fa3d .fa-rays { display: none; }
+.fa3d .fa-bg { background: radial-gradient(ellipse at 50% 55%, #3a2a08 0%, #120b02 45%, #020104 90%); animation: none; opacity: .92; }
+.fa3d .fa-center { position: absolute; left: 0; right: 0; bottom: 9vh; margin-top: 0; perspective: 900px; }
+.fa3d .fa-title, .fa3d .fa-name { transform-style: preserve-3d; }
+.fa3d .fa-l { animation-name: fa3dIn; }
+.fa3d .fa-n { animation-name: fa3dName; }
+@keyframes fa3dIn { 0% { opacity: 0; transform: translate3d(0, -60px, -420px) rotateX(85deg) rotateY(35deg); filter: blur(8px); } 60% { opacity: 1; filter: blur(0); } 100% { opacity: 1; transform: none; } }
+@keyframes fa3dName { 0% { opacity: 0; transform: translate3d(0, 40px, -300px) rotateX(-70deg); } 100% { opacity: 1; transform: none; } }

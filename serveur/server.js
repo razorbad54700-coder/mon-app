@@ -573,7 +573,7 @@ function memberView(s, id, viewerId) {
 // ---------- Temps réel (Server-Sent Events) ----------
 const clients = new Set()
 const voiceInvites = new Map()
-const arrivals = new Map() // idServeur -> dernière annonce du fondateur
+let lastAnnounce = 0 // anti-répétition du bouton d'arrivée du fondateur
 function push(c, event, data) {
   try {
     c.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
@@ -1399,6 +1399,7 @@ async function route(req, res) {
   // ===== Connecté =====
   const { user, token } = authUser(req)
   if (EX && (await EX.handle(req, res, p, method, url, user))) return
+  if (AR && (await AR.handle(req, res, p, method, url, user))) return
 
   if (p === '/api/logout' && method === 'POST') {
     delete db.sessions[token]
@@ -1637,16 +1638,20 @@ async function route(req, res) {
   const isFounder = user.id === FOUNDER_ID
   const needFounder = () => { if (!isFounder) throw forbidden('Réservé au fondateur.') }
 
-  if ((m = /^\/api\/servers\/([\w-]+)\/arrive$/.exec(p)) && method === 'POST') {
+  // L'arrivée du fondateur ne se déclenche JAMAIS toute seule : uniquement via ce bouton, et elle est vue par tous les connectés.
+  if (p === '/api/founder/announce' && method === 'POST') {
     needFounder()
-    const s = serverFor(user, m[1])
     const b = await readBody(req)
-    const last = arrivals.get(s.id) || 0
-    if (!b.force && Date.now() - last < 60 * 1000) return send(res, 200, { announced: false })
-    arrivals.set(s.id, Date.now())
-    broadcast(s, 'founder_arrive', { serverId: s.id, serverName: s.name, username: user.username, userId: user.id, at: Date.now() })
-    return send(res, 200, { announced: true })
+    if (Date.now() - lastAnnounce < 4000) return send(res, 200, { announced: false, reason: 'cooldown' })
+    lastAnnounce = Date.now()
+    const srv = typeof b.serverId === 'string' ? db.servers[b.serverId] : null
+    const payload = { serverId: srv ? srv.id : '', serverName: srv ? srv.name : '', username: user.username, userId: user.id, at: Date.now() }
+    let n = 0
+    for (const c of clients) { push(c, 'founder_arrive', payload); n++ }
+    return send(res, 200, { announced: true, viewers: n })
   }
+  // Ancienne route (anciennes versions de l'application) : ne fait plus rien.
+  if (/^\/api\/servers\/([\w-]+)\/arrive$/.test(p) && method === 'POST') return send(res, 200, { announced: false })
 
   if (p.startsWith('/api/admin/')) {
     needFounder()
@@ -1785,8 +1790,6 @@ async function route(req, res) {
           save()
           broadcast(s, 'refresh', {})
         }
-        arrivals.set(s.id, Date.now())
-        broadcast(s, 'founder_arrive', { serverId: s.id, serverName: s.name, username: user.username, at: Date.now() })
         return send(res, 200, { server: serverView(s, user) })
       }
       if (m[2] === 'lockdown') {
@@ -3023,12 +3026,14 @@ function cleanChannelName(v) {
 // ---------- Extras (v0.14) : voir extras.js ----------
 let EX = null
 EX = require('./extras.js')({
-  db, msgs, config, DATA_DIR, IMG_DIR, CLIP_DIR, SOUND_DIR, BOUTIQUE, VERSION: '0.14.4',
+  db, msgs, config, DATA_DIR, IMG_DIR, CLIP_DIR, SOUND_DIR, BOUTIQUE, VERSION: '0.15.0',
   send, readBody, readRaw, HttpError, bad, forbidden, uid, freeText, name,
   saveNow, save, saveMsgs, clients, voice, serverOfChannel, eco, earn, notify, today, SHOP, SHOP_BY, ecoView, checkBadges, FOUNDER_ID,
   pub, serverFor, findChannelServer, channelOf, canSee, need, audit, broadcast, push, msgView, pushMessage, removeMessageFiles,
   extractMentions, checkCanPost, requireAccepted, serverView,
 })
+let AR = null
+AR = require('./arcade.js')({ db, send, readBody, bad, HttpError, clients, push, save, serverOfChannel, canSee, findChannelServer, has })
 
 const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*')
@@ -3130,7 +3135,7 @@ server.listen(PORT, () => {
   console.log('  MonApp — serveur démarré')
   console.log(`  Port            : ${PORT}`)
   console.log(`  Données         : ${DATA_DIR}`)
-  console.log('  Version         : 0.14')
+  console.log('  Version         : 0.15')
   console.log(`  Code d'inscription : ${config.codeInscription || '(aucun)'}`)
   console.log(`  Adresse locale  : http://localhost:${PORT}`)
   console.log(`  Appli web       : ${webReady() ? 'oui (dossier web)' : 'non (dossier serveur/web vide)'}`)
