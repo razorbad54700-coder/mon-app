@@ -22,14 +22,32 @@ jobs:
         run: npm install
       - name: Compiler le site
         run: npm run build
+      - name: Notifications téléphone (Firebase)
+        env:
+          GSJ: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$GSJ" ]; then
+            echo "Pas de secret GOOGLE_SERVICES_JSON : l'appli est construite SANS notifications téléphone."
+            npm uninstall @capacitor/push-notifications
+          else
+            echo "Secret GOOGLE_SERVICES_JSON trouvé : notifications téléphone activées."
+          fi
       - name: Créer le projet Android
         run: |
           npx cap add android
           npx cap sync android
+      - name: Ajouter google-services.json (notifications)
+        env:
+          GSJ: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GSJ" ]; then
+            printf '%s' "$GSJ" > android/app/google-services.json
+            python3 -c "import json; j=json.load(open('android/app/google-services.json')); print('Projet Firebase :', j['project_info']['project_id']); print('Package :', [c['client_info']['android_client_info']['package_name'] for c in j['client']])"
+          fi
       - name: Autoriser le micro et la caméra
         run: |
           f=android/app/src/main/AndroidManifest.xml
-          sed -i 's#<application#<uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <application#' "$f"
+          sed -i 's#<application#<uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <application#' "$f"
           grep -n "RECORD_AUDIO" "$f"
       - name: Compiler l'APK
         working-directory: android
