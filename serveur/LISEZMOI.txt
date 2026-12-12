@@ -61,7 +61,7 @@ puis reconstruire l'application. Les champs « Adresse » et « Code d'inscripti
 
 APPLICATION WEB
 ---------------
-1. Télécharger « MonApp-Web.zip » (Actions ou Releases du dépôt GitHub).
+1. Utiliser « MonApp-Web.zip » (fourni avec la version, ou fabriqué par GitHub : Actions > « Build Web » > Run workflow, puis Releases).
 2. Le décompresser dans « serveur/web » (on doit trouver serveur/web/index.html).
 3. Relancer le serveur. L'application s'ouvre dans Chrome ou Edge à l'adresse du serveur (micro, caméra et partage d'écran exigent https : utiliser le tunnel).
 

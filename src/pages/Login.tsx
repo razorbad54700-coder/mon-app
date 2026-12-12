@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
-import { getServerAddress, googleFlow, ping, serverLocked, setServerAddress } from '../lib/api'
+import { getServerAddress, googleFlow, isHosted, ping, serverLocked, setServerAddress } from '../lib/api'
 
 export default function Login() {
   const { login, retry } = useAuth()
@@ -47,7 +47,7 @@ export default function Login() {
         <div className="brand"><span className="brand-mark" aria-hidden="true">M</span><span className="brand-name">MonApp</span></div>
         <h1>Content de te revoir !</h1>
         <p className="muted lead">Connecte-toi pour retrouver tes amis.</p>
-        {!serverLocked && (
+        {!serverLocked && !isHosted && (
           <>
             <label>Adresse du serveur</label>
             <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="http://localhost:3000" required autoCapitalize="none" autoCorrect="off" />

@@ -3026,7 +3026,7 @@ function cleanChannelName(v) {
 // ---------- Extras (v0.14) : voir extras.js ----------
 let EX = null
 EX = require('./extras.js')({
-  db, msgs, config, DATA_DIR, IMG_DIR, CLIP_DIR, SOUND_DIR, BOUTIQUE, VERSION: '0.15.0',
+  db, msgs, config, DATA_DIR, IMG_DIR, CLIP_DIR, SOUND_DIR, BOUTIQUE, VERSION: '0.16.0',
   send, readBody, readRaw, HttpError, bad, forbidden, uid, freeText, name,
   saveNow, save, saveMsgs, clients, voice, serverOfChannel, eco, earn, notify, today, SHOP, SHOP_BY, ecoView, checkBadges, FOUNDER_ID,
   pub, serverFor, findChannelServer, channelOf, canSee, need, audit, broadcast, push, msgView, pushMessage, removeMessageFiles,
@@ -3135,7 +3135,7 @@ server.listen(PORT, () => {
   console.log('  MonApp — serveur démarré')
   console.log(`  Port            : ${PORT}`)
   console.log(`  Données         : ${DATA_DIR}`)
-  console.log('  Version         : 0.15')
+  console.log('  Version         : 0.16')
   console.log(`  Code d'inscription : ${config.codeInscription || '(aucun)'}`)
   console.log(`  Adresse locale  : http://localhost:${PORT}`)
   console.log(`  Appli web       : ${webReady() ? 'oui (dossier web)' : 'non (dossier serveur/web vide)'}`)

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
-import { fixedSignupCode, getServerAddress, serverLocked, setServerAddress } from '../lib/api'
+import { fixedSignupCode, getServerAddress, isHosted, serverLocked, setServerAddress } from '../lib/api'
 
 export default function Signup() {
   const { register } = useAuth()
@@ -33,7 +33,7 @@ export default function Signup() {
         <div className="brand"><span className="brand-mark" aria-hidden="true">M</span><span className="brand-name">MonApp</span></div>
         <h1>Créer un compte</h1>
         <p className="muted lead">Quelques secondes, et tu es dans le vocal.</p>
-        {!serverLocked && (
+        {!serverLocked && !isHosted && (
           <>
             <label>Adresse du serveur</label>
             <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="http://localhost:3000" required autoCapitalize="none" autoCorrect="off" />
