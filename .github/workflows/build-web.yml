@@ -1,0 +1,36 @@
+name: Build Web (appli navigateur)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write # pour publier la release
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Installer les dépendances
+        run: npm install
+      - name: Compiler l'appli web
+        run: npm run build
+      - name: Préparer MonApp-Web.zip (à décompresser dans serveur/web)
+        run: |
+          cd dist
+          zip -r ../MonApp-Web.zip .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MonApp-Web
+          path: MonApp-Web.zip
+      - name: Publier dans « Releases »
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="v$VERSION"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "MonApp $VERSION" --notes "MonApp version $VERSION" --latest
+          gh release upload "$TAG" MonApp-Web.zip --clobber
