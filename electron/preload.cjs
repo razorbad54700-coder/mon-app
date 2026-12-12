@@ -12,5 +12,14 @@ contextBridge.exposeInMainWorld('monappDesktop', {
     return () => ipcRenderer.removeListener('shortcut', h)
   },
   // overlay en jeu : liste des personnes en vocal ({ name, avatar, speaking })
+  // mise à jour automatique (version portable)
+  canUpdate: () => ipcRenderer.invoke('update:can'),
+  downloadUpdate: (url) => ipcRenderer.invoke('update:download', url),
+  applyUpdate: () => ipcRenderer.invoke('update:apply'),
+  onUpdateProgress: (cb) => {
+    const h = (_e, n) => cb(Number(n) || 0)
+    ipcRenderer.on('update:progress', h)
+    return () => ipcRenderer.removeListener('update:progress', h)
+  },
   overlay: (payload) => ipcRenderer.send('overlay:update', payload),
 })

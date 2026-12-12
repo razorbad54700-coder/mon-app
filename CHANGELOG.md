@@ -1,5 +1,29 @@
 # Journal des modifications
 
+## 0.17.0
+- **Nouveaux jeux** (40 jeux au total) : **échecs** (toutes les règles : roque, prise en passant, promotion, mat, pat, nulle, abandon, proposition de nulle), **Cartes à couleurs** (jeu de 108 cartes dans l'esprit du UNO, avec un graphisme original), **poker Texas hold'em** (jetons, blindes qui montent, tapis, pots séparés, temps limité) et **Loup-garou** (5 à 16 personnes : loups, villageois, voyante, sorcière, chasseur). Classement général du serveur (victoires par jeu). *(serveur : `arcade.js`, `arcade2.js`, `chess.js`)*
+- **Thèmes** : thème clair et thème personnalisé (une couleur de base au choix, tout le reste s'accorde). Profil > Apparence.
+- **Mise à jour automatique de l'appli Windows** : le nouvel .exe se télécharge seul, propose « Redémarrer maintenant » ou s'installe à la fermeture. Nouvelle question « dépôt GitHub » dans `outils/adresse-fixe.js`.
+- **Notifications sur le téléphone** (Android) : messages privés, mentions, réponses, demandes d'ami, même appli fermée. Demande un projet Firebase gratuit (guide dans `LISEZMOI.txt`). *(serveur : `server.js`, `push.js`)*
+- **Anti-bruit renforcé** : la porte de bruit s'adapte au bruit de fond, ne regarde que la bande de la voix, ignore les clics de clavier et de souris, et égalise le volume. Options « réglage automatique » et « anti-bruit renforcé ».
+- **Connexion Google** : guide pas à pas complet, ID client demandé par `outils/adresse-fixe.js`, état affiché au démarrage du serveur.
+- Les fils de discussion et les messages épinglés existaient déjà : rien à changer.
+- Serveur : nouveaux fichiers `arcade2.js`, `chess.js`, `push.js` à placer à côté de `server.js`.
+
+## 0.16.0
+- **Appli web** : l'appli s'ouvre dans un navigateur à l'adresse du serveur, sans rien installer (le serveur l'affiche dès qu'elle est dans `serveur/web`). Fichier `MonApp-Web.zip` fourni, et nouveau workflow GitHub « Build Web » qui le fabrique à chaque version. *(serveur : `web/`)*
+
+## 0.15.0
+- **Salle de jeux** : bouton manette dans les salons vocaux et entrée « Salle de jeux » dans le menu + des salons textuels. Les parties se lancent pour tout le salon, en direct. Le sélecteur de jeux du vocal, qui ne répondait plus, est remplacé.
+- **36 jeux, plus de 118 variantes** :
+  - Parties à plusieurs : morpion et puissance 4 (8 variantes), Othello, dames, bataille navale, quiz (plus de 20 thèmes : culture, vrai/faux, emojis, drapeaux, capitales, calcul mental, anagrammes), pendu, chaîne de mots, course de frappe, dessin et devine, undercover, memory, mastermind, devine le nombre, pierre-feuille-ciseaux, blackjack (points uniquement).
+  - Défis d'adresse en 2D (16) : serpent, 2048, casse-briques, flappy, dino, invaders, tetris, démineur, simon, taupes, réflexes, visée, clics, pong, taquin, lights out.
+  - Jeux en 3D (5) : course néon, tour, tunnel, labyrinthe, orbite.
+  - Les défis utilisent la même graine pour tout le monde : classement de la partie et meilleurs scores du serveur.
+- **Arrivée du fondateur** : animation 3D diffusée à toutes les personnes connectées, déclenchée uniquement par le bouton du compte fondateur (jamais automatiquement, délai de quelques secondes entre deux annonces). *(serveur : `server.js`)*
+- Serveur : nouveaux fichiers `arcade.js` et `arcade-data.js`, à placer à côté de `server.js`. *(serveur : `server.js`, `arcade.js`, `arcade-data.js`)*
+- Réduction des animations : appliquée aux nouveaux écrans.
+
 ## 0.14.4
 - Pseudos : tous les caractères des générateurs de « pseudo stylé » sont acceptés (lettres stylées, symboles, décorations, marques combinantes, emojis composés, jonctions de largeur nulle). Longueur portée à 64 caractères (les lettres stylées ne comptent plus double dans le champ de saisie). Restent refusés : caractères de contrôle, instructions de sens d'écriture, noms sans aucun caractère visible. *(serveur : `server.js`)*
 - Un pseudo stylé qui, une fois « mis à plat », est identique à un pseudo existant reste refusé (protection contre l'usurpation), avec un message explicite.

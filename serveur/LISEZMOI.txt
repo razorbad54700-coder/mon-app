@@ -25,8 +25,8 @@ Mise à jour : remplacer les fichiers, jamais le dossier « data ».
 
 FICHIERS À RECOPIER LORS D'UNE MISE À JOUR
 ------------------------------------------
-server.js, extras.js, boutique.js, arcade.js, arcade-data.js, lancer-serveur.bat, lancer-serveur-avec-tunnel.bat et le dossier outils/.
-Les fichiers « extras.js », « boutique.js », « arcade.js » et « arcade-data.js » doivent se trouver à côté de « server.js » : le serveur ne démarre pas sans eux.
+server.js, extras.js, boutique.js, arcade.js, arcade-data.js, arcade2.js, chess.js, push.js, lancer-serveur.bat, lancer-serveur-avec-tunnel.bat et le dossier outils/.
+Les fichiers « extras.js », « boutique.js », « arcade.js », « arcade-data.js », « arcade2.js », « chess.js » et « push.js » doivent se trouver à côté de « server.js » : le serveur ne démarre pas sans eux.
 Redémarrer ensuite le serveur. Les anciennes versions de l'application restent compatibles mais n'affichent pas les nouveautés.
 Le journal CHANGELOG.md indique, pour chaque version, si le serveur est concerné.
 
@@ -76,13 +76,34 @@ VOCAL
 Voix, vidéo et partage d'écran passent directement entre les participants. Sur certains réseaux très restrictifs, un serveur TURN est nécessaire :
     "turn": { "urls": "turn:ADRESSE:3478", "username": "...", "credential": "..." }
 
+NOTIFICATIONS SUR LE TÉLÉPHONE (facultatif, appli Android)
+----------------------------------------------------------
+Le serveur envoie les notifications par Firebase Cloud Messaging (gratuit). Messages privés, mentions, réponses et demandes d'ami arrivent même appli fermée.
+1. https://console.firebase.google.com > « Ajouter un projet » > un nom > désactiver Google Analytics > « Créer le projet ».
+2. Roue dentée à côté de « Vue d'ensemble » > « Paramètres du projet » > onglet « Général » > « Vos applications » > icône Android. Nom du package : com.monapp.messagerie > « Enregistrer l'appli » > « Télécharger google-services.json ». Ignorer les étapes suivantes de Firebase.
+3. Même page, onglet « Comptes de service » > « Générer une nouvelle clé privée » > « Générer la clé ». Renommer le fichier téléchargé en firebase-key.json et le placer dans « serveur/data ». Ne jamais le partager.
+4. GitHub : dépôt > Settings > Secrets and variables > Actions > « New repository secret ». Nom : GOOGLE_SERVICES_JSON. Valeur : tout le contenu de google-services.json (ouvrir avec le Bloc-notes, tout sélectionner, copier, coller). « Add secret ».
+5. Actions > « Build Android (.apk) » > Run workflow. Installer le nouvel APK. À la première ouverture, accepter les notifications.
+6. Relancer le serveur : la fenêtre doit afficher « Notifications téléphone : actives ».
+Sans le secret GOOGLE_SERVICES_JSON, l'APK est construit sans notifications (rien ne casse). Profil > Appareil : un interrupteur coupe ou active les notifications sur tous ses téléphones. Le statut « Ne pas déranger » les coupe aussi.
+
 CONNEXION AVEC GOOGLE (facultatif)
 ----------------------------------
-1. https://console.cloud.google.com : créer un projet.
-2. « API et services » > « Écran de consentement OAuth » : type Externe ; ajouter les adresses Gmail autorisées comme utilisateurs test.
-3. « Identifiants » > « ID client OAuth » > Application Web ; origines autorisées : l'adresse du serveur (localhost ou https).
-4. Ajouter dans config.json : "googleClientId": "ID.apps.googleusercontent.com", puis relancer.
-Google exige une adresse https fixe : utiliser un tunnel nommé pour l'accès à distance.
+La personne arrive sur la vraie page Google (choix du compte parmi tous ses comptes). Aucun mot de passe Google n'est vu par MonApp.
+1. https://console.cloud.google.com > sélecteur de projet en haut > « Nouveau projet » > un nom > « Créer » (le projet Firebase convient aussi).
+2. Menu ☰ > « API et services » > « Écran de consentement OAuth » (ou « Google Auth Platform ») > « Commencer » : nom de l'appli, e-mail d'assistance, public « Externe », e-mail de contact, accepter, « Créer ».
+3. Section « Audience » (ou « Utilisateurs ») : cliquer « Publier l'application » > « Confirmer ». Sans cela, seuls les comptes ajoutés comme « utilisateurs test » peuvent se connecter. Pour la simple connexion (adresse e-mail et profil), Google n'exige pas de vérification.
+4. « Identifiants » (ou « Clients ») > « Créer des identifiants » > « ID client OAuth » > type « Application Web » > un nom. Dans « Origines JavaScript autorisées » > « Ajouter un URI » : l'adresse publique fixe du serveur (ex : https://desktop-xxxx.tail1234.ts.net), sans « / » à la fin. Laisser « URI de redirection » vide. « Créer ».
+5. Copier l'ID client (finit par .apps.googleusercontent.com), puis dans le dossier serveur : « node outils\adresse-fixe.js » et le coller à la question « ID client Google ». Relancer le serveur : « Connexion Google : activée ».
+6. Le bouton « Continuer avec Google » apparaît sur l'écran de connexion (la modification de Google peut prendre quelques minutes).
+Si Google affiche « Origine non valide » ou « origin_mismatch » : l'adresse est refusée comme origine (c'est possible avec certains domaines de tunnel comme ts.net). Il faut alors une adresse à soi (nom de domaine + tunnel Cloudflare, voir « Accès à distance »).
+
+MISE À JOUR AUTOMATIQUE DE L'APPLICATION WINDOWS
+------------------------------------------------
+1. Dans « node outils\adresse-fixe.js », renseigner le dépôt GitHub (ex : monpseudo/mon-app). Relancer le serveur.
+2. À chaque nouvelle version publiée par les builds GitHub, l'appli Windows télécharge elle-même le nouvel .exe et propose « Redémarrer maintenant » ; sinon la mise à jour s'applique quand on ferme MonApp. L'ancien .exe est remplacé par le nouveau dans le même dossier.
+3. L'appli Android ouvre le téléchargement de l'APK (Android demande toujours une confirmation à l'installation).
+Le dépôt GitHub doit être public (ou la release téléchargeable sans compte).
 
 GIFS (facultatif)
 -----------------

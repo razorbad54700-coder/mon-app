@@ -20,7 +20,9 @@ Le projet comprend deux parties indépendantes :
 - Rôles hiérarchisés (20 permissions), salons privés, catégories, mode Communauté, événements, boosts de serveur.
 - Modération : pauses, avertissements, notes, signalements, filtre automatique, verrouillage anti-raid, journal d'audit.
 - Webhooks, XP et niveaux avec rôles par palier, classements.
-- Salle de jeux en direct dans chaque salon : 36 jeux et plus de 118 variantes (plateau, quiz, mots, dessin, undercover, défis d'adresse 2D et jeux 3D) avec classements.
+- Appli web : décompresser `MonApp-Web.zip` dans `serveur/web`, les amis ouvrent l'adresse du serveur dans leur navigateur.
+- Salle de jeux en direct dans chaque salon : 40 jeux et plus de 118 variantes (plateau, échecs, cartes, poker, loup-garou, quiz, mots, dessin, undercover, défis d'adresse 2D et jeux 3D) avec classements et classement général du serveur.
+- Thèmes sombre, graphite, contraste, clair et personnalisé ; anti-bruit renforcé dans le vocal ; notifications sur le téléphone (Android) ; mise à jour automatique de l'appli Windows ; connexion avec Google.
 
 **Personnalisation**
 - Profil : bannière, pseudo en dégradé animé, polices, cadres d'avatar, titres, effets de profil, jeux, liens.
@@ -67,6 +69,9 @@ serveur/
   boutique.js   catalogue et feuille de style des cosmétiques
   arcade.js     salle de jeux : moteurs de parties, sessions, scores
   arcade-data.js  questions, mots, drapeaux et phrases des jeux
+  arcade2.js      échecs, cartes à couleurs, poker, loup-garou
+  chess.js        règles des échecs
+  push.js         notifications sur le téléphone (Firebase)
   outils/       restauration, adresse fixe, hachage du compte administrateur
 ```
 

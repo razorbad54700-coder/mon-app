@@ -802,16 +802,22 @@ const CATALOG = [
   { id: 'pfc', name: 'Pierre-feuille-ciseaux', icon: '✂️', cat: 'Duel', desc: 'Au meilleur des 3, 5 ou 7.', min: 2, max: 2, variants: [{ id: 'bo3', name: 'Au meilleur des 3' }, { id: 'bo5', name: 'Au meilleur des 5' }, { id: 'bo7', name: 'Au meilleur des 7' }] },
   { id: 'blackjack', name: 'Blackjack', icon: '🂡', cat: 'Cartes', desc: 'Approche 21 sans le dépasser, contre la banque. Sans argent, juste des points.', min: 1, max: 6 },
 ]
+// jeux ajoutés en v0.17 (échecs, cartes à couleurs, poker, loup-garou) : fichier arcade2.js
+const MORE = require('./arcade2.js')({ gerr, finish, alive, shuffle, rnd, pick, mustTurn, nextTurn })
+Object.assign(ENGINES, MORE.engines)
+CATALOG.push(...MORE.catalog)
 const SOLO_LIST = Object.entries(SOLO).map(([id, v]) => ({ id, name: v[0], max: v[1], lower: v[2] === 1 }))
 
 // ---------------------------------------------------------------- module serveur
 module.exports = function init(X) {
   const { db, send, readBody, bad, HttpError, clients, push, save } = X
   db.arcade = db.arcade || { best: {} }
+  db.arcade.stats = db.arcade.stats || {} // classement général : { idJoueur: { jeu: { w: victoires, p: parties } } }
   const sessions = new Map() // idSalon -> session
   const byId = new Map()
   const now = () => Date.now()
   const uname = (id) => (db.users[id] ? db.users[id].username : 'Joueur')
+  MORE.setNames(uname)
 
   function viewFor(s, uid) {
     const eng = ENGINES[s.engine]
@@ -822,7 +828,19 @@ module.exports = function init(X) {
       st: s.phase === 'lobby' ? null : eng.view(s, uid),
     }
   }
+  function countResult(s) { // classement général : une fois par partie terminée
+    if (s.counted || s.phase !== 'over' || s.engine === 'solo') return
+    s.counted = true
+    const win = new Set(s.winners || [])
+    for (const p of s.players) {
+      const row = ((db.arcade.stats[p.id] = db.arcade.stats[p.id] || {})[s.game] = db.arcade.stats[p.id][s.game] || { w: 0, p: 0 })
+      row.p++
+      if (win.has(p.id)) row.w++
+    }
+    save()
+  }
   function notify(s, closed) {
+    if (!closed) countResult(s)
     const srv = X.serverOfChannel(s.cid)
     if (!srv) return
     const ch = srv.channels.find((c) => c.id === s.cid)
@@ -910,6 +928,14 @@ module.exports = function init(X) {
       send(res, 200, { game: id, lower: def[2] === 1, rows: rows.slice(0, 10) })
       return true
     }
+    if (p === '/api/arcade/leaderboard' && method === 'GET') {
+      const rows = Object.entries(db.arcade.stats).map(([u, g]) => {
+        const tot = Object.values(g).reduce((a, x) => ({ w: a.w + x.w, p: a.p + x.p }), { w: 0, p: 0 })
+        return { userId: u, name: uname(u), wins: tot.w, played: tot.p, byGame: g }
+      }).filter((r) => r.played > 0).sort((a, b) => b.wins - a.wins || a.played - b.played).slice(0, 20)
+      send(res, 200, { rows })
+      return true
+    }
     if ((m = /^\/api\/channels\/([\w-]+)\/arcade$/.exec(p))) {
       X.findChannelServer(user, m[1])
       if (method === 'GET') { const s = sessions.get(m[1]); send(res, 200, { session: s ? viewFor(s, user.id) : null }); return true }
@@ -938,7 +964,12 @@ module.exports = function init(X) {
         if (s.phase === 'lobby') s.players = s.players.filter((x) => x !== ex)
         else {
           ex.left = true
-          if (s.phase === 'play') {
+          if (s.phase === 'play' && eng.onLeave) {
+            const live = alive(s)
+            if (!live.length) { sessions.delete(s.cid); byId.delete(s.id); notify(s, true); send(res, 200, { ok: true }); return true }
+            if (live.length < eng.min) finish(s, live.length === 1 ? [live[0].id] : [], 'Un joueur est parti.')
+            else eng.onLeave(s, s.players.indexOf(ex), now())
+          } else if (s.phase === 'play') {
             const live = alive(s)
             if (!live.length) { sessions.delete(s.cid); byId.delete(s.id); notify(s, true); send(res, 200, { ok: true }); return true }
             if (live.length < eng.min && s.engine !== 'solo') finish(s, live.length === 1 && s.players.length > 1 ? [live[0].id] : [], 'Un joueur est parti.')
@@ -979,4 +1010,4 @@ module.exports = function init(X) {
 module.exports.engines = ENGINES
 module.exports.catalog = CATALOG
 module.exports.buildQuiz = buildQuiz
-module.exports.helpers = { alignWin, flips, othMoves, handVal, dAll, dInit, nextTurn, undercoverVotes, placeShips }
+module.exports.helpers = { more: MORE.helpers, alignWin, flips, othMoves, handVal, dAll, dInit, nextTurn, undercoverVotes, placeShips }

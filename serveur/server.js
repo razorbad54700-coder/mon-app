@@ -18,6 +18,7 @@ const CLIP_DIR = dir('clips')
 const SOUND_DIR = dir('sons')
 
 // ---------- Configuration ----------
+const VERSION = '0.17.0'
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json')
 let config
 try {
@@ -572,6 +573,7 @@ function memberView(s, id, viewerId) {
 
 // ---------- Temps réel (Server-Sent Events) ----------
 const clients = new Set()
+const PUSH = require('./push.js')({ config, db, save: () => save(), dataDir: DATA_DIR, log: (m) => console.log(m) })
 const voiceInvites = new Map()
 let lastAnnounce = 0 // anti-répétition du bouton d'arrivée du fondateur
 function push(c, event, data) {
@@ -709,6 +711,16 @@ function pushMessage(s, cid, user, content, files) {
     for (const c of clients) {
       if (c.userId !== user.id && targets.includes(c.userId) && s.members[c.userId] && (!ch || canSee(s, c.userId, ch)))
         push(c, 'mention', { channelId: cid, serverId: s.id, serverName: s.name, channelName: ch?.name || '', by: user.username, text: content.slice(0, 120), id: msg.id })
+    }
+  }
+  if (!files.system && PUSH.enabled()) {
+    // notification téléphone : mentions + réponse à l'un de nos messages
+    const ch = s.channels.find((c) => c.id === cid)
+    const who = new Set(msg.mentions.includes('everyone') ? Object.keys(s.members) : msg.mentions)
+    if (msg.reply) { const orig = list.find((x) => x.id === msg.reply); if (orig && orig.author) who.add(orig.author) }
+    for (const id of who) {
+      if (id === user.id || !s.members[id] || (ch && !canSee(s, id, ch))) continue
+      PUSH.fire(id, { title: `${user.username} · #${ch?.name || ''} (${s.name})`, body: content || (files.image ? '[image]' : files.gif ? '[GIF]' : '[pièce jointe]'), channelId: cid, serverId: s.id, kind: 'mention' })
     }
   }
   return view
@@ -1823,6 +1835,23 @@ async function route(req, res) {
   }
 
   // ----- Compte Google / jeux -----
+  if (p === '/api/me/push' && method === 'GET') return send(res, 200, { available: PUSH.enabled(), phones: (user.pushTokens || []).length, on: (user.pushTokens || []).some((t) => t.on !== false) })
+  if (p === '/api/me/push' && method === 'POST') {
+    const b = await readBody(req)
+    if (!PUSH.register(user, b.token, b.enabled !== false)) throw bad('Jeton de notification non valide.')
+    return send(res, 200, { ok: true, available: PUSH.enabled() })
+  }
+  if (p === '/api/me/push' && method === 'PUT') { // activer / couper sur tous mes téléphones
+    const b = await readBody(req)
+    for (const t of user.pushTokens || []) t.on = b.enabled !== false
+    save()
+    return send(res, 200, { ok: true })
+  }
+  if (p === '/api/me/push' && method === 'DELETE') {
+    const b = await readBody(req)
+    PUSH.unregister(user, String(b.token || ''))
+    return send(res, 200, { ok: true })
+  }
   if (p === '/api/me/google' && method === 'GET') return send(res, 200, { linked: Boolean(user.google), email: user.google?.email || null, googleOnly: Boolean(user.googleOnly) })
   if (p === '/api/me/google' && method === 'DELETE') {
     if (user.googleOnly) throw bad("Ton compte n'a pas de mot de passe : tu ne peux pas délier Google (tu serais bloqué dehors).")
@@ -2811,6 +2840,7 @@ async function route(req, res) {
     save()
     social(user.id, o.id)
     for (const c of clients) if (c.userId === o.id && mine[o.id] === 'out') push(c, 'notice', { text: `${user.username} t'a envoyé une demande d'ami.` })
+    if (mine[o.id] === 'out') PUSH.fire(o.id, { title: 'Demande d\'ami', body: `${user.username} t'a envoyé une demande d'ami.`, kind: 'friend' })
     return send(res, 200, { state: mine[o.id] })
   }
   if ((m = /^\/api\/friends\/([\w-]+)$/.exec(p))) {
@@ -2922,6 +2952,7 @@ async function route(req, res) {
       const view = msgView(msg, dmCtx)
       dmSend(d, 'message', view)
       for (const c of clients) if (c.userId === oid) push(c, 'mention', { dm: true, channelId: d.id, by: user.username, text: content.slice(0, 120) || '[pièce jointe]', id: msg.id })
+      PUSH.fire(oid, { title: user.username, body: content || (gif ? '[GIF]' : '[image]'), channelId: d.id, kind: 'dm' })
       return send(res, 201, { message: view })
     }
   }
@@ -3026,7 +3057,7 @@ function cleanChannelName(v) {
 // ---------- Extras (v0.14) : voir extras.js ----------
 let EX = null
 EX = require('./extras.js')({
-  db, msgs, config, DATA_DIR, IMG_DIR, CLIP_DIR, SOUND_DIR, BOUTIQUE, VERSION: '0.16.0',
+  db, msgs, config, DATA_DIR, IMG_DIR, CLIP_DIR, SOUND_DIR, BOUTIQUE, VERSION,
   send, readBody, readRaw, HttpError, bad, forbidden, uid, freeText, name,
   saveNow, save, saveMsgs, clients, voice, serverOfChannel, eco, earn, notify, today, SHOP, SHOP_BY, ecoView, checkBadges, FOUNDER_ID,
   pub, serverFor, findChannelServer, channelOf, canSee, need, audit, broadcast, push, msgView, pushMessage, removeMessageFiles,
@@ -3135,12 +3166,15 @@ server.listen(PORT, () => {
   console.log('  MonApp — serveur démarré')
   console.log(`  Port            : ${PORT}`)
   console.log(`  Données         : ${DATA_DIR}`)
-  console.log('  Version         : 0.16')
+  console.log(`  Version         : ${VERSION}`)
   console.log(`  Code d'inscription : ${config.codeInscription || '(aucun)'}`)
   console.log(`  Adresse locale  : http://localhost:${PORT}`)
   console.log(`  Appli web       : ${webReady() ? 'oui (dossier web)' : 'non (dossier serveur/web vide)'}`)
   if (config.adressePublique) console.log(`  Adresse publique FIXE : ${publicUrl()}`)
   console.log(`  Accès à distance: ${TUNNEL_MODE === 'cloudflare' ? 'tunnel en cours de démarrage…' : config.adressePublique ? 'adresse fixe configurée (tunnel Tailscale / box / autre)' : 'désactivé (utilise lancer-serveur-avec-tunnel.bat)'}`)
+  console.log(`  Notifications téléphone : ${PUSH.enabled() ? 'actives (clé Firebase trouvée)' : 'désactivées (pas de data/firebase-key.json)'}`)
+  console.log(`  Connexion Google : ${config.googleClientId ? (/\.apps\.googleusercontent\.com$/.test(config.googleClientId) ? 'activée' : 'ATTENTION : googleClientId ne ressemble pas à un ID Google') : 'désactivée'}`)
+  console.log(`  Alerte nouvelle version : ${config.githubRepo ? 'oui (' + config.githubRepo + ')' : 'non (pas de githubRepo dans config.json)'}`)
   console.log('  Laisse cette fenêtre ouverte. Ctrl+C pour arrêter.')
   console.log('==============================================')
   if (TUNNEL_MODE === 'cloudflare') void startTunnel()

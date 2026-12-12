@@ -1,5 +1,7 @@
-const { app, BrowserWindow, shell, session, desktopCapturer, ipcMain, globalShortcut, screen } = require('electron')
+const { app, BrowserWindow, shell, session, desktopCapturer, ipcMain, globalShortcut, screen, net } = require('electron')
 const path = require('path')
+const fs = require('fs')
+const os = require('os')
 
 let mainWin = null
 let overlayWin = null
@@ -71,6 +73,87 @@ ipcMain.on('overlay:update', (_e, payload) => {
     console.error('overlay:', e)
   }
 })
+
+
+// ---------- Mise à jour automatique (version « portable » : on remplace le .exe par le nouveau) ----------
+// 1) update:download télécharge le nouvel .exe en arrière-plan (barre de progression envoyée à l'appli)
+// 2) update:apply (ou la fermeture normale de l'appli) lance un petit script qui remplace l'ancien .exe puis relance MonApp
+let staged = null // { file, name }
+const UPDATE_HOSTS = [/^github\.com$/, /\.githubusercontent\.com$/, /^objects\.githubusercontent\.com$/]
+function updateUrlOk(u) {
+  try {
+    const x = new URL(u)
+    return x.protocol === 'https:' && UPDATE_HOSTS.some((r) => r.test(x.hostname)) && /\.exe$/i.test(x.pathname)
+  } catch { return false }
+}
+function sendUpd(ch, payload) { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send(ch, payload) }
+ipcMain.handle('update:can', () => process.platform === 'win32' && Boolean(process.env.PORTABLE_EXECUTABLE_FILE))
+ipcMain.handle('update:download', async (_e, url) => {
+  try {
+    if (process.platform !== 'win32' || !process.env.PORTABLE_EXECUTABLE_FILE) return { ok: false, error: 'manual' }
+    if (!updateUrlOk(url)) return { ok: false, error: 'url' }
+    if (staged && fs.existsSync(staged.file)) return { ok: true, ready: true }
+    const name = decodeURIComponent(path.basename(new URL(url).pathname)).replace(/[^\w.\- ]/g, '_')
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monapp-upd-'))
+    const file = path.join(dir, name)
+    const res = await net.fetch(url, { redirect: 'follow' })
+    if (!res.ok || !res.body) return { ok: false, error: 'HTTP ' + res.status }
+    const total = Number(res.headers.get('content-length')) || 0
+    let got = 0, last = 0
+    const out = fs.createWriteStream(file)
+    const reader = res.body.getReader()
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      got += value.length
+      if (!out.write(Buffer.from(value))) await new Promise((r) => out.once('drain', r))
+      if (total && Date.now() - last > 300) { last = Date.now(); sendUpd('update:progress', Math.min(99, Math.round((got / total) * 100))) }
+    }
+    await new Promise((r) => out.end(r))
+    if (total && got !== total) { fs.rmSync(dir, { recursive: true, force: true }); return { ok: false, error: 'incomplet' } }
+    if (got < 20 * 1024 * 1024) { fs.rmSync(dir, { recursive: true, force: true }); return { ok: false, error: 'fichier trop petit' } }
+    staged = { file, name }
+    sendUpd('update:progress', 100)
+    return { ok: true, ready: true }
+  } catch (e) {
+    console.error('update:', e)
+    return { ok: false, error: String((e && e.message) || e).slice(0, 120) }
+  }
+})
+function launchSwap(relaunch) {
+  if (!staged || !fs.existsSync(staged.file)) return false
+  const target = process.env.PORTABLE_EXECUTABLE_FILE
+  if (!target) return false
+  const dest = path.join(path.dirname(target), staged.name)
+  const bat = path.join(path.dirname(staged.file), 'maj.bat')
+  const q = (x) => '"' + x.replace(/"/g, '') + '"'
+  const same = path.resolve(dest).toLowerCase() === path.resolve(target).toLowerCase()
+  const lines = [
+    '@echo off',
+    'set N=0',
+    ':retry',
+    'set /a N+=1',
+    'ping 127.0.0.1 -n 2 >nul',
+    // le nouveau fichier a un autre nom : on attend que l'ancien .exe soit libéré (appli fermée), puis on le supprime
+    same ? '' : `del /f /q ${q(target)} >nul 2>&1`,
+    same ? '' : `if exist ${q(target)} if %N% LSS 40 goto retry`,
+    `move /y ${q(staged.file)} ${q(dest)} >nul 2>&1`,
+    `if errorlevel 1 if %N% LSS 40 goto retry`,
+    relaunch ? `start "" ${q(dest)}` : '',
+    '(goto) 2>nul & del /f /q "%~f0"',
+  ]
+  fs.writeFileSync(bat, lines.filter(Boolean).join('\r\n') + '\r\n')
+  require('child_process').spawn('cmd.exe', ['/c', bat], { detached: true, stdio: 'ignore', windowsHide: true }).unref()
+  staged = null
+  return true
+}
+ipcMain.handle('update:apply', () => {
+  const ok = launchSwap(true)
+  if (ok) setTimeout(() => app.quit(), 300)
+  return ok
+})
+// Si la mise à jour est prête mais que la personne ferme l'appli normalement : on remplace le .exe sans relancer
+app.on('will-quit', () => { try { launchSwap(false) } catch (e) { console.error('maj à la fermeture:', e) } })
 
 // ---------- Raccourcis clavier globaux (marchent même quand MonApp est en arrière-plan, dans un jeu par exemple) ----------
 function registerShortcuts() {
