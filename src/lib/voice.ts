@@ -427,7 +427,7 @@ export async function joinVoice(channelId: string, userId: string) {
       if (pr.micId) audio.deviceId = { ideal: pr.micId }
       const mic = await navigator.mediaDevices.getUserMedia({ audio })
       const rawTrack = mic.getAudioTracks()[0]
-      let gate = pr.noiseGate ? createNoiseGate(rawTrack, () => getPrefs().gateThreshold) : null
+      let gate = pr.noiseGate ? createNoiseGate(rawTrack, () => { const q = getPrefs(); return { threshold: q.gateThreshold, auto: q.gateAuto, strong: q.noiseStrong } }) : null
       // Sécurité : si le moteur audio de la porte ne démarre pas, elle enverrait du silence → on prend le micro brut.
       if (gate && !(await gate.ready)) {
         gate.stop(true)

@@ -1,3 +1,4 @@
+import { CartesGame, ChessGame, LoupsGame, PokerGame } from './Table'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import * as api from '../../lib/api'
@@ -62,6 +63,9 @@ function Hub({ games, onCreate, busy }: { games: api.ArcadeGame[]; onCreate: (ga
   const [sel, setSel] = useState<Card | null>(null)
   const [variant, setVariant] = useState('')
   const [diff, setDiff] = useState('normal')
+  const [lb, setLb] = useState<api.ArcadeRank[] | null>(null)
+  const [showLb, setShowLb] = useState(false)
+  useEffect(() => { if (showLb) void api.arcadeLeaderboard().then(setLb).catch(() => setLb([])) }, [showLb])
 
   const cards: Card[] = useMemo(() => [
     ...games.map((g) => ({ id: g.id, name: g.name, desc: g.desc, cat: g.cat, min: g.min, max: g.max, variants: g.variants })),
@@ -76,8 +80,24 @@ function Hub({ games, onCreate, busy }: { games: api.ArcadeGame[]; onCreate: (ga
     <div className="ar-hub">
       <div className="ar-hub-bar">
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Chercher un jeu" aria-label="Chercher un jeu" />
-        <div className="ar-cats">{cats.map((c) => <button key={c} className={'ar-cat' + (c === cat ? ' on' : '')} onClick={() => setCat(c)}>{c}</button>)}</div>
+        <div className="ar-cats">{cats.map((c) => <button key={c} className={'ar-cat' + (c === cat ? ' on' : '')} onClick={() => setCat(c)}>{c}</button>)}<button className={'ar-cat' + (showLb ? ' on' : '')} onClick={() => setShowLb((v) => !v)}>🏆 Classement général</button></div>
       </div>
+      {showLb && (
+        <div className="ar-glb">
+          {!lb && <p className="muted" style={{ margin: 0 }}>Chargement…</p>}
+          {lb && !lb.length && <p className="muted" style={{ margin: 0 }}>Aucune partie à plusieurs terminée pour l&apos;instant : joue pour apparaître ici.</p>}
+          {lb && lb.length > 0 && (
+            <table>
+              <thead><tr><th>#</th><th>Joueur</th><th>Victoires</th><th>Parties</th><th>Meilleur jeu</th></tr></thead>
+              <tbody>{lb.map((r, i) => {
+                const best = Object.entries(r.byGame).sort((a, b) => b[1].w - a[1].w)[0]
+                const nm = best ? games.find((g) => g.id === best[0])?.name ?? best[0] : '–'
+                return <tr key={r.userId}><td>{i + 1}</td><td>{r.name}</td><td>{r.wins}</td><td>{r.played}</td><td>{best && best[1].w ? `${nm} (${best[1].w})` : '–'}</td></tr>
+              })}</tbody>
+            </table>
+          )}
+        </div>
+      )}
       <p className="ar-count">{cards.length} jeux, plus de {variantsTotal} variantes (thèmes, tailles et niveaux). Les parties se lancent pour tout le salon.</p>
       <div className="ar-grid">
         {shown.map((c) => (
@@ -144,6 +164,10 @@ export function SessionView({ s, me, act, skew, fx, run, busy }: GameProps & { r
         case 'dessin': game = <DessinGame {...gp} />; break
         case 'undercover': game = <UndercoverGame {...gp} />; break
         case 'blackjack': game = <BlackjackGame {...gp} />; break
+        case 'chess': game = <ChessGame {...gp} />; break
+        case 'cartes': game = <CartesGame {...gp} />; break
+        case 'poker': game = <PokerGame {...gp} />; break
+        case 'loups': game = <LoupsGame {...gp} />; break
         default: game = <div className="ar-note warn">Ce jeu n’existe pas dans cette version de l’application.</div>
       }
     }

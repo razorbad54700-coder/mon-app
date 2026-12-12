@@ -1,0 +1,50 @@
+/* ======================================================================
+   Thème clair (et thèmes personnalisés à fond clair) : html[data-light="true"]
+   ====================================================================== */
+html[data-theme="light"] {
+  --bg: #f4f6fb; --panel: #e9edf6; --panel2: #dfe5f1; --rail: #d3dbeb; --hover: #dde3f0; --line: #c5cee2;
+  --text: #171c26; --text2: #2b3344; --muted: #5d6679;
+  --surface-1: #e9edf6; --surface-2: #dfe5f1; --surface-3: #d3dbeb;
+  --stroke: rgba(15, 25, 50, .10); --stroke-2: rgba(15, 25, 50, .16);
+  --raise: rgba(15, 25, 50, .05); --raise-2: rgba(15, 25, 50, .10);
+  --glass-panel: rgba(233, 237, 246, .85); --glass-float: rgba(250, 251, 254, .92);
+  --glass-line: 1px solid rgba(15, 25, 50, .10);
+  --glass-shadow: 0 18px 40px rgba(25, 40, 80, .18), 0 2px 8px rgba(25, 40, 80, .10);
+  --sel: rgba(88, 101, 242, .25); --focus: #4752c4;
+}
+html[data-light="true"], html[data-light="true"] body { background: var(--bg); color-scheme: light; }
+html[data-light="true"] body::before { opacity: .45; }
+html[data-light="true"] ::-webkit-scrollbar-thumb { background: #b6bfd4; }
+html[data-light="true"] ::selection { color: var(--text); }
+
+/* champs, cartes, boutons secondaires */
+html[data-light="true"] .card { box-shadow: 0 8px 24px rgba(25, 40, 80, .14); }
+html[data-light="true"] input, html[data-light="true"] textarea, html[data-light="true"] select { background: #fff; color: var(--text); box-shadow: inset 0 0 0 1px var(--stroke-2); }
+html[data-light="true"] input:focus, html[data-light="true"] textarea:focus, html[data-light="true"] select:focus { box-shadow: 0 0 0 2px var(--accent); }
+html[data-light="true"] button.ghost { background: #dbe1ee; color: var(--text); }
+html[data-light="true"] button.ghost:hover:not(:disabled) { background: #cdd5e6; }
+html[data-light="true"] button.iconbtn:hover:not(:disabled) { background: rgba(15, 25, 50, .08); }
+html[data-light="true"] button.danger { color: #b42327; }
+html[data-light="true"] a { color: #0b66c3; }
+html[data-light="true"] .error { color: #b42327; }
+html[data-light="true"] .composer, html[data-light="true"] .msg textarea { background: #fff; box-shadow: inset 0 0 0 1px var(--stroke-2); }
+html[data-light="true"] .sidepanel, html[data-light="true"] .mention-list, html[data-light="true"] .cmenu { background: var(--glass-float); }
+html[data-light="true"] .msg:hover, html[data-light="true"] .msg.active { background: rgba(15, 25, 50, .05); }
+
+/* panneaux en verre : suivent les variables du thème (clair ou personnalisé) */
+html[data-light="true"] .rail::before { background: var(--rail); }
+html[data-light="true"] .chanpanel::before, html[data-light="true"] .members::before { background: var(--glass-panel); }
+html[data-light="true"] .callbar, html[data-light="true"] .userbar { background: var(--panel2); }
+html[data-light="true"] .userbar .who:hover:not(:disabled) { background: var(--raise-2); }
+html[data-light="true"] .panel-head, html[data-light="true"] .chat-head { box-shadow: 0 1px 0 var(--stroke); }
+html[data-theme="custom"]:not([data-light="true"]) .rail::before { background: var(--rail); }
+html[data-theme="custom"]:not([data-light="true"]) .callbar, html[data-theme="custom"]:not([data-light="true"]) .userbar { background: var(--panel2); }
+html[data-theme="custom"] .composer, html[data-theme="custom"] .msg textarea { background: var(--panel); }
+html[data-theme="custom"] .sidepanel, html[data-theme="custom"] .mention-list, html[data-theme="custom"] .cmenu { background: var(--glass-float); }
+
+/* pseudos écrits en blanc par défaut : on les rend lisibles sur fond clair */
+html[data-light="true"] [style*="color: rgb(255, 255, 255)"] { color: var(--text) !important; text-shadow: none !important; }
+html[data-light="true"] .rail-btn { background: #fff; color: var(--text2); box-shadow: inset 0 0 0 1px var(--stroke-2); }
+html[data-light="true"] .rail-btn.active, html[data-light="true"] .rail-btn:hover:not(:disabled) { background: var(--accent); color: #fff; }
+html[data-light="true"] .rail-btn.add { background: #fff; color: var(--ok); }
+html[data-theme="custom"] body::before { opacity: .22; }

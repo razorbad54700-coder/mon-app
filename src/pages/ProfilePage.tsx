@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import * as api from '../lib/api'
+import { pushSupported } from '../lib/push'
 import Avatar from '../components/Avatar'
 import { FONTS, FONT_LABELS, gradientCss, nameStyle } from '../lib/nameStyle'
 import ColorsEditor from '../components/ColorsEditor'
@@ -30,6 +31,17 @@ function KeyCapture({ value, onChange }: { value: string; onChange: (code: strin
 
 type Tab = 'profile' | 'games' | 'account' | 'look' | 'av' | 'screen'
 const ACCENTS = ['#7c5cff', '#00b8d9', '#23a55a', '#f0b232', '#f23f43', '#ff4ecd', '#ff7a45']
+
+// Notifications du téléphone (appli Android seulement) : active / coupe sur tous mes téléphones
+function PhonePush() {
+  const [st, setSt] = useState<{ available: boolean; phones: number; on: boolean } | null>(null)
+  useEffect(() => { if (pushSupported()) void api.getPushState().then(setSt).catch(() => {}) }, [])
+  if (!pushSupported() || !st) return null
+  if (!st.available) return <p className="muted">Notifications du téléphone : le serveur n&apos;est pas encore configuré pour les envoyer.</p>
+  return (
+    <label className="perm"><input type="checkbox" checked={st.on} onChange={(e) => { const on = e.target.checked; setSt({ ...st, on }); void api.setPushEnabled(on) }} /><span>Notifications sur le téléphone (messages privés, mentions, réponses, demandes d&apos;ami, même appli fermée)</span></label>
+  )
+}
 
 export default function ProfilePage() {
   const { profile, update } = useAuth()
@@ -238,7 +250,21 @@ export default function ProfilePage() {
               <option value="night">Nuit (bleu foncé)</option>
               <option value="graphite">Graphite (gris neutre)</option>
               <option value="contrast">Contraste élevé (lisibilité maximale)</option>
+              <option value="light">Clair</option>
+              <option value="custom">Personnalisé (tu choisis la couleur de fond)</option>
             </select>
+            {prefs.theme === 'custom' && (
+              <>
+                <label>Couleur de fond</label>
+                <div className="row" style={{ flexWrap: 'wrap' }}>
+                  {['#14213d', '#1b1b2f', '#10261f', '#2a1520', '#2b2b2b', '#f4f1ea', '#e8eefc', '#fdf0f3'].map((c) => (
+                    <button key={c} type="button" className="swatch" style={{ background: c, outline: prefs.customBg === c ? '3px solid var(--accent)' : '1px solid #8886' }} onClick={() => setPrefs({ customBg: c })} aria-label={'Fond ' + c} />
+                  ))}
+                  <input type="color" style={{ width: 60 }} value={prefs.customBg} onChange={(e) => setPrefs({ customBg: e.target.value })} />
+                </div>
+                <p className="muted">Les panneaux, les bordures et la couleur du texte s&apos;adaptent tout seuls (fond clair = texte foncé).</p>
+              </>
+            )}
             <label>Taille du texte : {prefs.fontSize} px</label>
             <input type="range" min={13} max={20} value={prefs.fontSize} onChange={(e) => setPrefs({ fontSize: Number(e.target.value) })} />
             <label className="perm"><input type="checkbox" checked={prefs.compact} onChange={(e) => setPrefs({ compact: e.target.checked })} /><span>Mode compact (messages plus serrés)</span></label>
@@ -247,6 +273,7 @@ export default function ProfilePage() {
             <label className="perm"><input type="checkbox" checked={prefs.uiSounds} onChange={(e) => { setPrefs({ uiSounds: e.target.checked }); if (e.target.checked) playUi('unmute') }} /><span>Sons du vocal (micro, sourdine, partage d’écran, entrées et sorties)</span></label>
             <label className="perm"><input type="checkbox" checked={prefs.messageSound} onChange={(e) => { setPrefs({ messageSound: e.target.checked }); if (e.target.checked) playMessageSound() }} /><span>Son quand un message arrive dans un autre salon</span></label>
             <label className="perm"><input type="checkbox" checked={prefs.notify} onChange={(e) => { setPrefs({ notify: e.target.checked }); if (e.target.checked && typeof Notification !== 'undefined' && Notification.permission === 'default') void Notification.requestPermission() }} /><span>Notifications du système (mentions et messages privés quand la fenêtre n&apos;est pas au premier plan)</span></label>
+            <PhonePush />
             <p className="muted">Ces réglages sont gardés sur cet appareil.</p>
           </div>
         )}
@@ -272,8 +299,14 @@ export default function ProfilePage() {
             <label className="perm"><input type="checkbox" checked={prefs.noiseGate} onChange={(e) => setPrefs({ noiseGate: e.target.checked })} /><span><b>Porte de bruit</b> : coupe ton micro quand tu ne parles pas (clavier, ventilateur, télé, bruits de la pièce)</span></label>
             {prefs.noiseGate && (
               <div>
-                <label>Sensibilité : seuil {prefs.gateThreshold} dB <span className="muted">(plus c’est haut, plus la porte est stricte)</span></label>
-                <input type="range" min={-70} max={-20} value={prefs.gateThreshold} onChange={(e) => setPrefs({ gateThreshold: Number(e.target.value) })} />
+                <label className="perm"><input type="checkbox" checked={prefs.gateAuto} onChange={(e) => setPrefs({ gateAuto: e.target.checked })} /><span><b>Réglage automatique</b> : la porte s&apos;adapte toute seule au bruit de fond de ta pièce (conseillé)</span></label>
+                <label className="perm"><input type="checkbox" checked={prefs.noiseStrong} onChange={(e) => setPrefs({ noiseStrong: e.target.checked })} /><span><b>Anti-bruit renforcé</b> : plus strict contre le clavier, la souris, le ventilateur et les voix lointaines</span></label>
+                {!prefs.gateAuto && (
+                  <>
+                    <label>Sensibilité : seuil {prefs.gateThreshold} dB <span className="muted">(plus c’est haut, plus la porte est stricte)</span></label>
+                    <input type="range" min={-70} max={-20} value={prefs.gateThreshold} onChange={(e) => setPrefs({ gateThreshold: Number(e.target.value) })} />
+                  </>
+                )}
                 <MicTest />
                 <p className="muted">Astuce : lance le test, reste silencieux (la barre doit rester sous le trait blanc), puis parle (elle doit le dépasser). Réglé en direct, pris en compte dans un vocal en cours.</p>
               </div>

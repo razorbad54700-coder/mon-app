@@ -37,14 +37,14 @@ export default function MicTest() {
   }
   const stop = () => { stopRef.current(); setOn(false); setLevel(-100) }
   const pos = (db: number) => Math.max(0, Math.min(100, ((db + 80) / 80) * 100)) // -80 dB … 0 dB
-  const open = level > prefs.gateThreshold
+  const open = level > (prefs.gateAuto ? -45 : prefs.gateThreshold) // en mode auto, le seuil réel suit le bruit de fond : repère indicatif
   return (
     <div className="mictest">
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <span className="muted">{on ? (open ? 'Ta voix passe' : 'Silence (coupé)') : 'Teste ton micro pour régler le seuil.'}</span>
+        <span className="muted">{on ? (open ? 'Ta voix passe' : 'Silence (coupé)') : (prefs.gateAuto ? 'Teste ton micro (le réglage est automatique).' : 'Teste ton micro pour régler le seuil.')}</span>
         <button className="small ghost" onClick={() => (on ? stop() : void start())}>{on ? 'Arrêter le test' : 'Tester le micro'}</button>
       </div>
-      <div className="mt-bar"><div className={'mt-fill' + (open ? ' open' : '')} style={{ width: pos(level) + '%' }} /><div className="mt-thr" style={{ left: pos(prefs.gateThreshold) + '%' }} /></div>
+      <div className="mt-bar"><div className={'mt-fill' + (open ? ' open' : '')} style={{ width: pos(level) + '%' }} />{!prefs.gateAuto && <div className="mt-thr" style={{ left: pos(prefs.gateThreshold) + '%' }} />}</div>
       {err && <div className="error">{err}</div>}
     </div>
   )

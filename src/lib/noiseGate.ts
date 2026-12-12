@@ -1,7 +1,9 @@
 // Porte de bruit : coupe le micro quand tu ne parles pas, pour qu'on n'entende pas le fond sonore
 // (clavier, ventilateur, télé, autres personnes dans la pièce…). Réglable via un seuil en décibels.
-// Chaîne : micro → filtre graves (coupe les rumeurs < 90 Hz) → délai de 30 ms → porte → flux envoyé.
-// La mesure du niveau se fait AVANT le délai : la porte s'ouvre donc 30 ms avant l'arrivée de la voix (début de mot préservé).
+// Chaîne : micro → filtre graves (coupe les rumeurs < 90 Hz) → délai de 45 ms → porte → compresseur doux → flux envoyé.
+// La mesure du niveau se fait AVANT le délai : la porte s'ouvre donc avant l'arrivée de la voix (début de mot préservé).
+// v0.17 : la mesure ne regarde que la bande de la voix (≈150–4000 Hz), la porte ne s'ouvre qu'après 3 mesures de suite
+// (un clic de clavier ou de souris est trop court), et en mode « auto » le seuil suit le bruit de fond de la pièce.
 
 export type Gate = {
   track: MediaStreamTrack
@@ -11,6 +13,7 @@ export type Gate = {
   stop: (keepRaw?: boolean) => void
 }
 
+export type GateOpts = { threshold: number; auto: boolean; strong: boolean }
 const HOLD_MS = 350 // la porte reste ouverte un peu après la dernière voix (évite de couper les fins de mots)
 const TICK_MS = 15
 
@@ -35,7 +38,7 @@ function startTicker(fn: () => void): () => void {
   }
 }
 
-export function createNoiseGate(raw: MediaStreamTrack, getThreshold: () => number): Gate | null {
+export function createNoiseGate(raw: MediaStreamTrack, getOpts: () => GateOpts): Gate | null {
   try {
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
     const ctx = new AC({ latencyHint: 'interactive' })
@@ -43,18 +46,34 @@ export function createNoiseGate(raw: MediaStreamTrack, getThreshold: () => numbe
     const hp = ctx.createBiquadFilter()
     hp.type = 'highpass'
     hp.frequency.value = 90
+    // bande de la voix pour la mesure (la voix elle-même n'est pas filtrée)
+    const bpHi = ctx.createBiquadFilter()
+    bpHi.type = 'highpass'
+    bpHi.frequency.value = 150
+    const bpLo = ctx.createBiquadFilter()
+    bpLo.type = 'lowpass'
+    bpLo.frequency.value = 4000
     const an = ctx.createAnalyser()
-    an.fftSize = 1024
+    an.fftSize = 512 // fenêtre courte (≈11 ms) : un clic de souris ou de clavier ne dure pas assez pour passer
     const delay = ctx.createDelay(0.1)
-    delay.delayTime.value = 0.03
+    delay.delayTime.value = 0.045
+    const comp = ctx.createDynamicsCompressor() // égalise un peu le volume (chuchotement / cri)
+    comp.threshold.value = -26
+    comp.knee.value = 24
+    comp.ratio.value = 3
+    comp.attack.value = 0.005
+    comp.release.value = 0.25
     const gain = ctx.createGain()
     gain.gain.value = 0
     const dest = ctx.createMediaStreamDestination()
     src.connect(hp)
-    hp.connect(an)
+    hp.connect(bpHi)
+    bpHi.connect(bpLo)
+    bpLo.connect(an)
     hp.connect(delay)
     delay.connect(gain)
-    gain.connect(dest)
+    gain.connect(comp)
+    comp.connect(dest)
 
     // Un moteur audio « suspendu » (politique de lecture automatique) envoie du SILENCE : on le relance sans cesse
     // (au démarrage, à chaque changement d'état, au premier clic ou à la première touche).
@@ -76,10 +95,35 @@ export function createNoiseGate(raw: MediaStreamTrack, getThreshold: () => numbe
     const buf = new Float32Array(an.fftSize)
     let open = false
     let lastVoice = 0
+    let above = 0 // nombre de mesures de suite au-dessus du seuil
+    let aboveSince = 0
+    // bruit de fond estimé (mode auto) : on garde ~8 s de niveaux et on prend un bas percentile
+    const hist: number[] = []
+    let floor = -70
+    let tickN = 0
     const tick = () => {
       an.getFloatTimeDomainData(buf)
       const now = performance.now()
-      if (rmsDb(buf) > getThreshold()) lastVoice = now
+      const lvl = rmsDb(buf)
+      const o = getOpts()
+      let thr = o.threshold
+      if (o.auto) {
+        hist.push(lvl)
+        if (hist.length > 520) hist.shift()
+        if (++tickN % 20 === 0 && hist.length > 40) {
+          const sorted = [...hist].sort((x, y) => x - y)
+          floor = sorted[Math.floor(sorted.length * 0.2)]
+        }
+        // marge au-dessus du bruit de fond ; jamais plus sensible que -68 dB ni plus strict que -28 dB
+        thr = Math.min(-28, Math.max(-68, floor + (o.strong ? 14 : 9)))
+      } else if (o.strong) thr += 3
+      const closeThr = thr - 4 // hystérésis : une fois ouverte, la porte reste ouverte un peu plus bas
+      if (lvl > (open ? closeThr : thr)) {
+        if (!above) aboveSince = now
+        above++
+        // il faut un son continu d'au moins 40 ms pour ouvrir (un clic dure moins de 25 ms)
+        if (open || (above >= 2 && now - aboveSince >= 40)) lastVoice = now
+      } else above = 0
       const shouldOpen = now - lastVoice < HOLD_MS
       if (shouldOpen !== open) {
         open = shouldOpen

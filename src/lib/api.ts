@@ -244,6 +244,11 @@ export async function signIn(username: string, password: string) {
 }
 export async function signOut() {
   try {
+    await (await import('./push')).stopPush()
+  } catch {
+    /* peu importe */
+  }
+  try {
     await call('POST', '/logout')
   } catch {
     /* peu importe */
@@ -571,6 +576,12 @@ export const listReports = async (sid: string, status = 'open') => (await call<{
 export const handleReport = (sid: string, rid: string, action: 'resolve' | 'dismiss' | 'delete') => call('POST', `/servers/${sid}/reports/${rid}`, { action })
 export const purgeChannel = (channelId: string, count: number, userId?: string) => call<{ deleted: number }>('POST', `/channels/${channelId}/purge`, { count, userId })
 
+// ---------- Notifications téléphone ----------
+export const registerPush = (token: string, enabled = true) => call('POST', '/me/push', { token, enabled })
+export const unregisterPush = (token: string) => call('DELETE', '/me/push', { token })
+export const setPushEnabled = (enabled: boolean) => call('PUT', '/me/push', { enabled })
+export const getPushState = () => call<{ available: boolean; phones: number; on: boolean }>('GET', '/me/push')
+
 // ---------- Mises à jour ----------
 declare const __APP_VERSION__: string
 export const APP_VERSION: string = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0'
@@ -740,4 +751,6 @@ export const arcadeCreate = (cid: string, game: string, variant?: string, diffic
 export const arcadeDo = (sid: string, what: 'join' | 'leave' | 'start' | 'close') => call<{ ok: boolean }>('POST', `/arcade/${sid}/${what}`, {})
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const arcadeAct = (sid: string, a: Record<string, any>) => call<{ ok: boolean }>('POST', `/arcade/${sid}/act`, a)
+export type ArcadeRank = { userId: string; name: string; wins: number; played: number; byGame: Record<string, { w: number; p: number }> }
+export const arcadeLeaderboard = async () => (await call<{ rows: ArcadeRank[] }>('GET', '/arcade/leaderboard')).rows
 export const arcadeBest = (game: string) => call<{ game: string; lower: boolean; rows: { userId: string; name: string; score: number; at: number }[] }>('GET', `/arcade/best?game=${encodeURIComponent(game)}`)

@@ -21,6 +21,7 @@ import { STATUSES, fxClass, gradientCss, statusLabel, styleOf } from '../lib/nam
 import Icon from '../components/Icon'
 import FounderArrival from '../components/FounderArrival'
 import DesktopBridge from '../components/DesktopBridge'
+import UpdateBar from '../components/UpdateBar'
 import { GearButton, HeadsetIcon, MicIcon } from '../components/AnimIcons'
 import SignalBars from '../components/SignalBars'
 import QuickSwitcher from '../components/QuickSwitcher'
@@ -61,7 +62,6 @@ export default function Home() {
   const [upd, setUpd] = useState<api.UpdateInfo | null>(null)
   const [pub, setPub] = useState<{ url: string | null; web: boolean }>({ url: null, web: false })
   const [dms, setDms] = useState<api.DmInfo[]>([])
-  const [updHidden, setUpdHidden] = useState(false)
   const [dmId, setDmId] = useState<string | null>(null)
   const [pings, setPings] = useState<Record<string, number>>({})
   const [pending, setPending] = useState(0)
@@ -171,6 +171,8 @@ export default function Home() {
     const t = setInterval(() => void refreshServers(), 8000)
     return () => clearInterval(t)
   }, [refreshServers])
+  // Android : inscrit ce téléphone aux notifications (ne fait rien ailleurs)
+  useEffect(() => { void import('../lib/push').then((m) => m.startPush()) }, [])
   // Nouvelle version disponible ? + adresse publique du serveur (pour inviter des amis)
   useEffect(() => {
     void api.checkUpdate().then(setUpd)
@@ -571,17 +573,7 @@ export default function Home() {
         <DesktopBridge members={members} />
         {arrival && <FounderArrival key={arrival.k} server={arrival.server} who={arrival.who} welcome={arrival.welcome} onDone={() => setArrival(null)} />}
         {toast && <div className="toast" onClick={() => setToast(null)}>{toast}</div>}
-        {!api.isHosted && upd?.enabled && upd.version && api.isNewer(upd.version, api.APP_VERSION) && !updHidden && (
-          <div className="toast" style={{ background: '#5865f233', color: '#c9cdfb', top: toast ? 44 : 0 }}>
-            Nouvelle version {upd.version} disponible (tu as la {api.APP_VERSION}).{' '}
-            {(() => {
-              const isApk = typeof (window as unknown as { Capacitor?: unknown }).Capacitor !== 'undefined'
-              const a = upd.assets?.find((x) => x.name.toLowerCase().endsWith(isApk ? '.apk' : '.exe'))
-              return <a href={a?.url ?? upd.page} target="_blank" rel="noreferrer">Télécharger</a>
-            })()}{' '}
-            <button className="small ghost" onClick={() => setUpdHidden(true)}>Plus tard</button>
-          </div>
-        )}
+        <UpdateBar upd={upd} top={toast ? 44 : 0} />
         {error && <div className="banner">{error}</div>}
         {homeMode ? (
           activeDm ? (

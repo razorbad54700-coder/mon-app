@@ -11,6 +11,7 @@ import './anim.css'
 import './oled.css'
 import './polish.css'
 import './arcade.css'
+import './light.css'
 
 // HashRouter : nécessaire pour que les pages marchent en .exe (file://) et dans l'APK
 applyPrefs()
