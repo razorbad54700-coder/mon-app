@@ -53,6 +53,9 @@ export default function Signup() {
         <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required autoComplete="new-password" />
         <p className="muted">Pas d&apos;e-mail : un mot de passe oublié ne peut pas être récupéré.</p>
         {error && <div className="error">{error}</div>}
+        <div className="muted" style={{ fontSize: 13, margin: '6px 0' }}>
+          En créant un compte, tu acceptes <a href={`${(isHosted ? window.location.origin : getServerAddress()).replace(/\/+$/, '')}/cgu`} target="_blank" rel="noreferrer">les règles du serveur</a>.
+        </div>
         <button className="full" disabled={loading}>{loading ? '…' : "S'inscrire"}</button>
         <div className="links"><span className="muted">Déjà un compte ?</span><Link to="/login">Se connecter</Link></div>
       </form>

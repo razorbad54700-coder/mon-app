@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import * as api from '../lib/api'
 import { getServerAddress } from '../lib/api'
+import { McSettings } from './Social'
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : 'Erreur')
 
@@ -74,6 +75,7 @@ export default function ServerExtras({ server, run }: { server: api.ServerInfo; 
         </div>
       ))}
       {hooks.length === 0 && <p className="muted">Aucun webhook pour l’instant.</p>}
+      <div style={{ marginTop: 18 }}><McSettings serverId={server.id} /></div>
       <p className="muted" style={{ marginTop: 14 }}>
         <b>Commandes slash</b> disponibles dans tous les salons : <code>/dé</code>, <code>/pile</code>, <code>/choisir</code>, <code>/8ball</code>, <code>/shrug</code>, <code>/sondage</code>, <code>/rappel</code>, <code>/pfc</code>, <code>/morpion</code>, <code>/quiz</code>… Tape <code>/aide</code> dans un salon pour voir la liste complète.
       </p>

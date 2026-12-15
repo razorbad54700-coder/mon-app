@@ -50,6 +50,32 @@ function PollModal({ channelId, onClose, onDone }: { channelId: string; onClose:
   )
 }
 
+// ---------- Recherche de joueurs ----------
+function LfgModal({ channelId, onClose, onDone }: { channelId: string; onClose: () => void; onDone: (m: api.Message) => void }) {
+  const [game, setGame] = useState('')
+  const [slots, setSlots] = useState(4)
+  const [note, setNote] = useState('')
+  const [minutes, setMinutes] = useState(120)
+  const [err, setErr] = useState('')
+  async function go() {
+    try { onDone(await api.createLfg(channelId, game, slots, note, minutes)); onClose() } catch (e) { setErr(errMsg(e)) }
+  }
+  return (
+    <Modal title="🎮 Chercher des joueurs" onClose={onClose}>
+      <input autoFocus placeholder="Quel jeu ? (ex : Minecraft)" maxLength={60} value={game} onChange={(e) => setGame(e.target.value)} />
+      <input style={{ marginTop: 6 }} placeholder="Précision (facultatif) : niveau, heure, ambiance…" maxLength={140} value={note} onChange={(e) => setNote(e.target.value)} />
+      <label>Nombre de places (toi compris)</label>
+      <input type="number" min={2} max={20} value={slots} onChange={(e) => setSlots(Number(e.target.value))} />
+      <label>L'annonce reste ouverte</label>
+      <select value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
+        <option value={30}>30 minutes</option><option value={60}>1 heure</option><option value={120}>2 heures</option><option value={360}>6 heures</option><option value={1440}>24 heures</option>
+      </select>
+      {err && <div className="error">{err}</div>}
+      <div className="row" style={{ marginTop: 12, justifyContent: 'flex-end' }}><button className="ghost" onClick={onClose}>Annuler</button><button disabled={!game.trim()} onClick={() => void go()}>Publier</button></div>
+    </Modal>
+  )
+}
+
 // ---------- Envoi programmé ----------
 function ScheduleModal({ channelId, text, onClose, notice }: { channelId: string; text: string; onClose: () => void; notice: (s: string) => void }) {
   const [msg, setMsg] = useState(text)
@@ -129,7 +155,7 @@ export function ComposerMenu({ channelId, members, me, text, onMessage, notice, 
   onMessage: (m: api.Message) => void; notice: (s: string) => void; onVoice: () => void
 }) {
   const [open, setOpen] = useState(false)
-  const [modal, setModal] = useState<null | 'poll' | 'schedule' | 'game' | 'list' | 'arcade'>(null)
+  const [modal, setModal] = useState<null | 'poll' | 'schedule' | 'game' | 'list' | 'arcade' | 'lfg'>(null)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
@@ -144,6 +170,7 @@ export function ComposerMenu({ channelId, members, me, text, onMessage, notice, 
       {open && (
         <div className="cmenu">
           {item('grid', 'Sondage', () => setModal('poll'))}
+          {item('gamepad', 'Chercher des joueurs', () => setModal('lfg'))}
           {item('mic', 'Message vocal', onVoice)}
           {item('gamepad', 'Salle de jeux', () => setModal('arcade'))}
           {item('gamepad', 'Jeux rapides (message)', () => setModal('game'))}
@@ -152,6 +179,7 @@ export function ComposerMenu({ channelId, members, me, text, onMessage, notice, 
           <div className="muted cmenu-hint">Commandes : /aide</div>
         </div>
       )}
+      {modal === 'lfg' && <LfgModal channelId={channelId} onClose={() => setModal(null)} onDone={onMessage} />}
       {modal === 'poll' && <PollModal channelId={channelId} onClose={() => setModal(null)} onDone={onMessage} />}
       {modal === 'schedule' && <ScheduleModal channelId={channelId} text={text} onClose={() => setModal(null)} notice={notice} />}
       {modal === 'game' && <GameModal channelId={channelId} members={members} me={me} onClose={() => setModal(null)} onDone={onMessage} notice={notice} />}

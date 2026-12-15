@@ -44,6 +44,37 @@ export function PollView({ m, me, channelId, run }: { m: api.Message; me: string
   )
 }
 
+// ---------- Recherche de joueurs ----------
+export function LfgView({ m, me, channelId, run }: { m: api.Message; me: string; channelId: string; run: (fn: () => Promise<unknown>) => void }) {
+  const l = m.lfg!
+  const [, tick] = useState(0)
+  useEffect(() => {
+    if (!l.closes || l.closed) return
+    const t = window.setTimeout(() => tick((x) => x + 1), Math.min(2 ** 30, l.closes - Date.now() + 500))
+    return () => window.clearTimeout(t)
+  }, [l.closes, l.closed])
+  const over = l.closed || (l.closes ? l.closes < Date.now() : false)
+  const inside = l.players.some((p) => p.id === me)
+  const full = l.players.length >= l.slots
+  return (
+    <div className="lfg" onClick={(e) => e.stopPropagation()}>
+      <b>🎮 {l.game}</b>
+      {l.note && <div className="muted">{l.note}</div>}
+      <div className="lfg-slots">
+        {Array.from({ length: l.slots }, (_, i) => <span key={i} className={'lfg-slot' + (l.players[i] ? ' on' : '')} title={l.players[i]?.username || 'Place libre'}>{l.players[i] ? l.players[i].username.slice(0, 2).toUpperCase() : '+'}</span>)}
+      </div>
+      <div className="muted lfg-foot">{l.players.map((p) => p.username).join(', ')} · {l.players.length}/{l.slots}{over ? ' · terminé' : full ? ' · complet' : l.closes ? ` · jusqu'à ${new Date(l.closes).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : ''}</div>
+      {!over && (
+        <div className="row" style={{ gap: 6, marginTop: 6 }}>
+          {!inside && !full && <button className="small" onClick={() => run(() => api.lfgAction(channelId, m.id, 'join'))}>Rejoindre</button>}
+          {inside && l.host !== me && <button className="small ghost" onClick={() => run(() => api.lfgAction(channelId, m.id, 'leave'))}>Quitter</button>}
+          {l.host === me && <button className="small ghost" onClick={() => run(() => api.lfgAction(channelId, m.id, 'close'))}>Fermer l'annonce</button>}
+        </div>
+      )}
+    </div>
+  )
+}
+
 // ---------- Mini-jeux ----------
 const RPS: Record<string, string> = { rock: '🪨', paper: '📄', scissors: '✂️' }
 export function GameView({ m, me, channelId, nameOf, run }: { m: api.Message; me: string; channelId: string; nameOf: (id: string) => string; run: (fn: () => Promise<unknown>) => void }) {

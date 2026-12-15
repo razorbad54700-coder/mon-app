@@ -25,6 +25,7 @@ import UpdateBar from '../components/UpdateBar'
 import { GearButton, HeadsetIcon, MicIcon } from '../components/AnimIcons'
 import SignalBars from '../components/SignalBars'
 import QuickSwitcher from '../components/QuickSwitcher'
+import { McWidget, Welcome } from '../components/Social'
 import { copyText } from '../lib/clipboard'
 import { addAccount, listAccounts, switchTo } from '../lib/accounts'
 
@@ -71,6 +72,8 @@ export default function Home() {
   const [closed, setClosed] = useState<Record<string, boolean>>({})
   const [boostOpen, setBoostOpen] = useState(false)
   const [eventsOpen, setEventsOpen] = useState(false)
+  const [serversLoaded, setServersLoaded] = useState(false)
+  const [welcomeDone, setWelcomeDone] = useState(false)
   const [inviteFor, setInviteFor] = useState<string | null>(null)
   const [voiceChat, setVoiceChat] = useState<string | null>(null)
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -151,6 +154,7 @@ export default function Home() {
   const refreshServers = useCallback(async () => {
     try {
       setServers(await api.listServers())
+      setServersLoaded(true)
       setError(null)
     } catch (e) {
       setError(errMsg(e))
@@ -413,6 +417,7 @@ export default function Home() {
               <button className="nav-item" onClick={() => setEventsOpen(true)}><Icon name="calendar" size={20} /> Événements</button>
               <button className="nav-item" onClick={() => setBoostOpen(true)}><Icon name="rocket" size={20} /> Boosts de serveur</button>
               <div className="nav-sep" />
+              <McWidget serverId={server.id} />
               {(server.description || server.settings?.motto) && <div className="panel-desc muted">{server.settings?.motto || server.description}</div>}
               {newChannel !== null && (
                 <form
@@ -644,6 +649,9 @@ export default function Home() {
         />
       )}
       {boostOpen && server && <BoostModal server={server} me={profile} onClose={() => setBoostOpen(false)} onChanged={() => void refreshServers()} />}
+      {serversLoaded && !welcomeDone && profile && Date.now() - profile.created < 7 * 864e5 && !(() => { try { return localStorage.getItem('welcome:' + profile.id) } catch { return '1' } })() && (
+        <Welcome userId={profile.id} hasServer={servers.length > 0} hasFriend={false} onClose={() => setWelcomeDone(true)} />
+      )}
       {eventsOpen && server && <EventsModal server={server} me={profile} onClose={() => setEventsOpen(false)} />}
       {inviteFor && server && server.channels.find((c) => c.id === inviteFor) && (
         <InviteVoiceModal server={server} channel={server.channels.find((c) => c.id === inviteFor) as api.Channel} me={profile} members={members} inVoice={(server.voice?.[inviteFor] ?? []).map((p) => p.userId)} onClose={() => setInviteFor(null)} />

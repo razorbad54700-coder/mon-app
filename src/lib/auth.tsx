@@ -13,6 +13,7 @@ type Ctx = {
   profile: User | null
   retry: () => void
   login: (username: string, password: string) => Promise<void>
+  login2fa: (ticket: string, code: string) => Promise<void>
   register: (username: string, password: string, signupCode: string) => Promise<void>
   logout: () => Promise<void>
   update: (patch: Parameters<typeof api.updateMe>[0]) => Promise<void>
@@ -74,11 +75,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [phase])
 
   const login = useCallback(async (u: string, p: string) => {
-    setProfile(await api.signIn(u, p))
+    const user = await api.signIn(u, p)
+    setProfile(await api.getMe().catch(() => user))
+    setPhase('in')
+  }, [])
+  const login2fa = useCallback(async (ticket: string, code: string) => {
+    const user = await api.signIn2fa(ticket, code)
+    setProfile(await api.getMe().catch(() => user))
     setPhase('in')
   }, [])
   const register = useCallback(async (u: string, p: string, c: string) => {
-    setProfile(await api.signUp(u, p, c))
+    const user = await api.signUp(u, p, c)
+    setProfile(await api.getMe().catch(() => user))
     setPhase('in')
   }, [])
   const logout = useCallback(async () => {
@@ -93,7 +101,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   return (
-    <AuthContext.Provider value={{ phase, profile, retry: () => void load(), login, register, logout, update }}>
+    <AuthContext.Provider value={{ phase, profile, retry: () => void load(), login, login2fa, register, logout, update }}>
       {children}
     </AuthContext.Provider>
   )

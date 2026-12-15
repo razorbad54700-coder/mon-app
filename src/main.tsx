@@ -12,6 +12,12 @@ import './oled.css'
 import './polish.css'
 import './arcade.css'
 import './light.css'
+import './v18.css'
+
+// Appli web installable (PWA) : uniquement quand elle est servie en https par un serveur, pas dans l'.exe ni l'.apk
+if ('serviceWorker' in navigator && location.protocol === 'https:' && !(window as unknown as { Capacitor?: unknown }).Capacitor && !(window as unknown as { electron?: unknown }).electron) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}) })
+}
 
 // HashRouter : nécessaire pour que les pages marchent en .exe (file://) et dans l'APK
 applyPrefs()

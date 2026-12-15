@@ -8,7 +8,7 @@ import Icon from './Icon'
 import EmojiPicker from './EmojiPicker'
 import { ComposerMenu, VoiceRecorderBar } from './ComposerTools'
 import ThreadPanel from './ThreadPanel'
-import { AudioNote, GameView, LinkPreviewCard, PollView, TranslateLine, firstUrl } from './MessageExtras'
+import { AudioNote, GameView, LinkPreviewCard, LfgView, PollView, TranslateLine, firstUrl } from './MessageExtras'
 import { usePrefs } from '../lib/prefs'
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : 'Erreur')
@@ -386,6 +386,7 @@ export default function ChatView({
                 {m.pinned && <div className="muted" style={{ fontSize: 12 }}>épinglé</div>}
                 {translated[m.id] && m.content && <TranslateLine text={m.content} />}
                 {m.bot && <span className="pill bot-pill">BOT</span>}
+                {m.lfg && <LfgView m={m} me={me.id} channelId={channelId} run={(fn) => void run(fn)} />}
                 {m.poll && <PollView m={m} me={me.id} channelId={channelId} run={(fn) => void run(fn)} />}
                 {m.game && <GameView m={m} me={me.id} channelId={channelId} nameOf={nameOf} run={(fn) => void run(fn)} />}
                 {m.audio_url && <AudioNote url={m.audio_url} wave={m.wave} dur={m.dur} />}

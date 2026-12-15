@@ -5,7 +5,7 @@ import * as api from '../lib/api'
 
 type Desk = {
   canUpdate?: () => Promise<boolean>
-  downloadUpdate?: (url: string) => Promise<{ ok: boolean; ready?: boolean; error?: string }>
+  downloadUpdate?: (url: string, sha256?: string) => Promise<{ ok: boolean; ready?: boolean; error?: string }>
   applyUpdate?: () => Promise<boolean>
   onUpdateProgress?: (cb: (n: number) => void) => () => void
 }
@@ -29,7 +29,7 @@ export default function UpdateBar({ upd, top }: { upd: api.UpdateInfo | null; to
       if (!can) return
       setPhase('down')
       off = d.onUpdateProgress?.((n) => setPct(n))
-      const r = await d.downloadUpdate!(exe.url)
+      const r = await d.downloadUpdate!(exe.url, exe.sha256)
       setPhase(r.ok ? 'ready' : 'fail')
     })
     return () => off?.()

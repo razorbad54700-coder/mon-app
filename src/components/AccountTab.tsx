@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import * as api from '../lib/api'
+import { SteamSettings } from './Social'
 
 export default function AccountTab() {
   const [st, setSt] = useState<{ linked: boolean; email: string | null; googleOnly: boolean } | null>(null)
@@ -36,6 +37,7 @@ export default function AccountTab() {
       )}
       <p className="muted">Seuls l&apos;identifiant Google et ton adresse e-mail sont gardés sur ton serveur (pour te reconnaître). Jamais ton mot de passe Google.</p>
       {msg && <div className={msg.ok ? 'success' : 'error'}>{msg.text}</div>}
+      <SteamSettings />
     </div>
   )
 }

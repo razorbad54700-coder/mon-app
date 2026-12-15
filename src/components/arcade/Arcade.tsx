@@ -9,6 +9,7 @@ import { ChaineGame, FrappeGame, MastermindGame, MemoryGame, NombreGame, PenduGa
 import { BlackjackGame, DessinGame, UndercoverGame } from './Party'
 import SoloPlay from './SoloPlay'
 import { SOLO_ALL } from './solo'
+import { DailyBanner } from '../Social'
 
 type Card = { id: string; name: string; desc: string; cat: string; min: number; max: number; variants?: { id: string; name: string }[]; solo?: boolean; kind?: '2d' | '3d' }
 
@@ -98,6 +99,7 @@ function Hub({ games, onCreate, busy }: { games: api.ArcadeGame[]; onCreate: (ga
           )}
         </div>
       )}
+      <DailyBanner busy={busy} onPlay={(g) => onCreate(g, g.slice(5), 'normal')} />
       <p className="ar-count">{cards.length} jeux, plus de {variantsTotal} variantes (thèmes, tailles et niveaux). Les parties se lancent pour tout le salon.</p>
       <div className="ar-grid">
         {shown.map((c) => (

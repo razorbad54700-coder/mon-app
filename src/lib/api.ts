@@ -237,11 +237,35 @@ export async function signUp(username: string, password: string, signupCode: str
   setToken(r.token)
   return fixUser(r.user)
 }
+// Le compte a la double sécurité : le serveur demande un code avant de donner accès
+export class NeedTwoFactor extends Error {
+  ticket: string
+  constructor(ticket: string) {
+    super('Code de double sécurité nécessaire')
+    this.ticket = ticket
+  }
+}
 export async function signIn(username: string, password: string) {
-  const r = await call<{ token: string; user: User }>('POST', '/login', { username, password }, false)
+  const r = await call<{ token?: string; user?: User; need2fa?: boolean; ticket?: string }>('POST', '/login', { username, password }, false)
+  if (r.need2fa && r.ticket) throw new NeedTwoFactor(r.ticket)
+  setToken(r.token as string)
+  return fixUser(r.user as User)
+}
+export async function signIn2fa(ticket: string, code: string) {
+  const r = await call<{ token: string; user: User }>('POST', '/login/2fa', { ticket, code }, false)
   setToken(r.token)
   return fixUser(r.user)
 }
+// ----- sécurité du compte -----
+export type DeviceSession = { id: string; name: string; ip: string; created: number; last: number; current: boolean }
+export const listSessions = async () => (await call<{ sessions: DeviceSession[] }>('GET', '/me/sessions')).sessions
+export const revokeSession = (id: string) => call('DELETE', `/me/sessions/${id}`)
+export const revokeOtherSessions = () => call('POST', '/me/sessions/revoke-others')
+export const twoFaState = () => call<{ enabled: boolean; backupLeft: number }>('GET', '/me/2fa')
+export const twoFaSetup = () => call<{ secret: string; uri: string }>('POST', '/me/2fa/setup')
+export const twoFaEnable = (code: string) => call<{ backupCodes: string[] }>('POST', '/me/2fa/enable', { code })
+export const twoFaBackup = (code: string) => call<{ backupCodes: string[] }>('POST', '/me/2fa/backup', { code })
+export const twoFaDisable = (password: string, code: string) => call('POST', '/me/2fa/disable', { password, code })
 export async function signOut() {
   try {
     await (await import('./push')).stopPush()
@@ -376,6 +400,7 @@ export type Message = {
   thread?: string | null
   thread_count?: number
   poll?: Poll
+  lfg?: Lfg
   audio_url?: string | null
   wave?: string
   dur?: number
@@ -466,7 +491,7 @@ export type Quest = { id: string; label: string; goal: number; reward: number; p
 export type BadgeInfo = { id: string; name: string; emoji: string; desc: string; bonus: number; earned: boolean }
 export type Economy = {
   coins: number
-  daily: { canClaim: boolean; streak: number; reward: number }
+  daily: { canClaim: boolean; streak: number; reward: number; savesStreak?: boolean }
   quests: Quest[]
   badges: BadgeInfo[]
   stats: Record<string, number>
@@ -511,8 +536,9 @@ export async function googleFlow(opts: { link?: boolean; onWait?: () => void } =
   const end = Date.now() + 5 * 60 * 1000
   while (Date.now() < end) {
     await new Promise((r) => setTimeout(r, 2000))
-    const r = await call<{ pending?: boolean; token?: string; linked?: boolean }>('GET', `/google/poll?state=${state}`, undefined, false)
+    const r = await call<{ pending?: boolean; token?: string; linked?: boolean; need2fa?: boolean; ticket?: string }>('GET', `/google/poll?state=${state}`, undefined, false)
     if (!r.pending) {
+      if (r.need2fa && r.ticket) throw new NeedTwoFactor(r.ticket)
       if (r.token) setToken(r.token)
       return r
     }
@@ -585,7 +611,7 @@ export const getPushState = () => call<{ available: boolean; phones: number; on:
 // ---------- Mises à jour ----------
 declare const __APP_VERSION__: string
 export const APP_VERSION: string = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0'
-export type UpdateInfo = { enabled: boolean; version?: string; page?: string; notes?: string; error?: string; assets?: { name: string; url: string }[] }
+export type UpdateInfo = { enabled: boolean; version?: string; page?: string; notes?: string; error?: string; assets?: { name: string; url: string; sha256?: string }[] }
 export async function checkUpdate(): Promise<UpdateInfo | null> {
   try {
     const r = await fetch(base + '/api/update')
@@ -660,11 +686,35 @@ export const adminBoostServer = (id: string, count: number) => call<{ level: num
 // Fonctions étendues : fils, sondages, jeux, vocaux, rappels, boutique du jour, cadeaux, échanges, classements…
 // =====================================================================
 export type Poll = { question: string; multi: boolean; closes: number | null; options: { text: string; voters: string[] }[] }
+export type Lfg = { game: string; slots: number; note: string; closes: number | null; closed: boolean; players: { id: string; username: string }[]; host: string }
+export type Wrapped = {
+  year: number; messages: number; words: number; images: number; privateMessages: number; activeDays: number; longestRun: number
+  busiestHour: number | null; busiestDay: string | null; topChannels: { name: string; server: string; count: number }[]
+  reactionsReceived: number; topEmojis: { emoji: string; count: number }[]; bestMessage: { text: string; reactions: number; channel: string } | null
+  coinsEarned: number; badges: number; bestDailyStreak: number; note: string
+}
+export type McStatus = { configured: boolean; host?: string; port?: number; up?: boolean; online?: number; max?: number; version?: string; motd?: string; players?: string[]; error?: string }
+export type DailyChallenge = { game: string; name: string; lower: boolean; bonus: number; done: boolean; mine: number | null; rows: { name: string; score: number }[] }
 export type MiniGame =
   | { type: 'ttt'; players: string[]; board: string; turn: number; status: 'play' | 'done'; winner: string | null }
   | { type: 'pfc'; players: string[]; status: 'play' | 'done'; winner: string | null; played: string[]; moves?: Record<string, string> }
   | { type: 'quiz'; q: string; options: string[]; status: 'play' | 'done'; winner: string | null; tried: string[]; answer?: number; reward: number }
 
+export const createLfg = async (channelId: string, game: string, slots: number, note: string, minutes: number) =>
+  fixMessage((await call<{ message: Message }>('POST', `/channels/${channelId}/lfg`, { game, slots, note, minutes })).message)
+export const lfgAction = async (channelId: string, messageId: string, action: 'join' | 'leave' | 'close') =>
+  fixMessage((await call<{ message: Message }>('POST', `/channels/${channelId}/messages/${messageId}/lfg`, { action })).message)
+export const getWrapped = (year?: number) => call<Wrapped>('GET', `/me/wrapped${year ? `?year=${year}` : ''}`)
+export const steamState = () => call<{ available: boolean; steamId: string | null }>('GET', '/me/steam')
+export const steamLink = (steamId: string) => call<{ steamId: string }>('PUT', '/me/steam', { steamId })
+export const steamUnlink = () => call<{ steamId: null }>('DELETE', '/me/steam')
+export const minecraftStatus = (serverId: string) => call<McStatus>('GET', `/servers/${serverId}/minecraft`)
+export const minecraftSet = (serverId: string, host: string, port?: number) => call<McStatus>('PUT', `/servers/${serverId}/minecraft`, { host, port })
+export type WatchState = { videoId: string; playing: boolean; t: number; by: string; at: number }
+export const getWatch = async () => (await call<{ state: WatchState | null }>('GET', '/voice/watch')).state
+export const watchLoad = async (videoId: string) => (await call<{ state: WatchState | null }>('POST', '/voice/watch', { action: 'load', videoId })).state
+export const watchDo = (action: 'play' | 'pause' | 'seek' | 'stop', t?: number) => call<{ state: WatchState | null }>('POST', '/voice/watch', { action, t })
+export const dailyChallenge = () => call<DailyChallenge>('GET', '/arcade/daily')
 export const createPoll = async (channelId: string, question: string, options: string[], multi: boolean, hours: number) =>
   fixMessage((await call<{ message: Message }>('POST', `/channels/${channelId}/polls`, { question, options, multi, hours })).message)
 export const votePoll = async (channelId: string, messageId: string, options: number[]) =>

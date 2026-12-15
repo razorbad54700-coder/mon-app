@@ -11,6 +11,8 @@ import { applyVolume, refreshMute } from '../lib/voice'
 import { playMessageSound, playUi } from '../lib/sounds'
 import GamesTab from '../components/GamesTab'
 import AccountTab from '../components/AccountTab'
+import SecurityTab from '../components/SecurityTab'
+import { YearTab } from '../components/Social'
 import MicTest from '../components/MicTest'
 
 const KEY_NAMES: Record<string, string> = { Space: 'Espace', ShiftLeft: 'Maj gauche', ShiftRight: 'Maj droite', ControlLeft: 'Ctrl gauche', ControlRight: 'Ctrl droite', AltLeft: 'Alt gauche', AltRight: 'Alt droite', Backquote: '²', CapsLock: 'Verr. Maj', Tab: 'Tab' }
@@ -29,7 +31,7 @@ function KeyCapture({ value, onChange }: { value: string; onChange: (code: strin
   return <button type="button" className="ghost small" onClick={() => setWait(true)}>{wait ? 'Appuie sur une touche… (Échap pour annuler)' : `Touche : ${keyLabel(value)}`}</button>
 }
 
-type Tab = 'profile' | 'games' | 'account' | 'look' | 'av' | 'screen'
+type Tab = 'profile' | 'games' | 'year' | 'account' | 'security' | 'look' | 'av' | 'screen'
 const ACCENTS = ['#7c5cff', '#00b8d9', '#23a55a', '#f0b232', '#f23f43', '#ff4ecd', '#ff7a45']
 
 // Notifications du téléphone (appli Android seulement) : active / coupe sur tous mes téléphones
@@ -126,7 +128,7 @@ export default function ProfilePage() {
       <div className="card wide">
         <h1>Réglages</h1>
         <div className="tabs">
-          {([['profile', 'Profil'], ['games', '🎮 Jeux'], ['account', 'Compte'], ['look', 'Apparence'], ['av', 'Audio / Vidéo'], ['screen', 'Partage d’écran']] as [Tab, string][]).map(([id, l]) => (
+          {([['profile', 'Profil'], ['games', '🎮 Jeux'], ['year', '📊 Mon année'], ['account', 'Compte'], ['security', '🔒 Sécurité'], ['look', 'Apparence'], ['av', 'Audio / Vidéo'], ['screen', 'Partage d’écran']] as [Tab, string][]).map(([id, l]) => (
             <button key={id} className={tab === id ? '' : 'ghost'} onClick={() => { setTab(id); setMsg(null) }}>{l}</button>
           ))}
         </div>
@@ -234,6 +236,8 @@ export default function ProfilePage() {
 
         {tab === 'games' && <GamesTab />}
         {tab === 'account' && <AccountTab />}
+        {tab === 'security' && <SecurityTab />}
+        {tab === 'year' && <YearTab />}
 
         {tab === 'look' && (
           <div>
@@ -269,6 +273,7 @@ export default function ProfilePage() {
             <input type="range" min={13} max={20} value={prefs.fontSize} onChange={(e) => setPrefs({ fontSize: Number(e.target.value) })} />
             <label className="perm"><input type="checkbox" checked={prefs.compact} onChange={(e) => setPrefs({ compact: e.target.checked })} /><span>Mode compact (messages plus serrés)</span></label>
             <label className="perm"><input type="checkbox" checked={prefs.linkPreviews} onChange={(e) => setPrefs({ linkPreviews: e.target.checked })} /><span>Aperçus des liens sous les messages (le serveur va chercher la page : ton adresse IP n&apos;est pas montrée au site)</span></label>
+            <label className="perm"><input type="checkbox" checked={prefs.gameLight} onChange={(e) => setPrefs({ gameLight: e.target.checked })} /><span><b>Mode léger</b> : coupe animations et flous pour que MonApp ralentisse moins ton jeu</span></label>
             <label className="perm"><input type="checkbox" checked={prefs.reduceMotion} onChange={(e) => setPrefs({ reduceMotion: e.target.checked })} /><span>Réduire les animations</span></label>
             <label className="perm"><input type="checkbox" checked={prefs.uiSounds} onChange={(e) => { setPrefs({ uiSounds: e.target.checked }); if (e.target.checked) playUi('unmute') }} /><span>Sons du vocal (micro, sourdine, partage d’écran, entrées et sorties)</span></label>
             <label className="perm"><input type="checkbox" checked={prefs.messageSound} onChange={(e) => { setPrefs({ messageSound: e.target.checked }); if (e.target.checked) playMessageSound() }} /><span>Son quand un message arrive dans un autre salon</span></label>

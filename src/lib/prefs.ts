@@ -8,6 +8,7 @@ export type Prefs = {
   compact: boolean
   fontSize: number
   reduceMotion: boolean
+  gameLight: boolean // mode léger : plus d'animations ni de flou, pour ne pas gêner un jeu
   messageSound: boolean
   uiSounds: boolean
   pausePreview: boolean
@@ -49,6 +50,7 @@ export const defaults: Prefs = {
   compact: false,
   fontSize: 16,
   reduceMotion: false,
+  gameLight: false,
   messageSound: true,
   uiSounds: true,
   pausePreview: true,
@@ -145,6 +147,7 @@ export function applyPrefs() {
   root.dataset.theme = prefs.theme
   applyCustomTheme(root)
   root.dataset.motion = prefs.reduceMotion ? 'reduced' : 'full'
+  root.dataset.gamelight = String(prefs.gameLight)
 }
 
 export function setPrefs(patch: Partial<Prefs>) {

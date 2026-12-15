@@ -216,7 +216,7 @@ export default function ShopPage() {
 
         {eco && (
           <button className="full" disabled={!eco.daily.canClaim} onClick={() => void run(api.claimDaily, (r: { reward: number }) => `+${r.reward} pièces !`)}>
-            {eco.daily.canClaim ? `Récompense du jour : +${eco.daily.reward} pièces` : `Récompense récupérée (série : ${eco.daily.streak} jour${eco.daily.streak > 1 ? 's' : ''})`}
+            {eco.daily.canClaim ? `Récompense du jour : +${eco.daily.reward} pièces${eco.daily.savesStreak ? ' (ça sauve ta série !)' : ''}` : `Récompense récupérée (série : ${eco.daily.streak} jour${eco.daily.streak > 1 ? 's' : ''})`}
           </button>
         )}
 

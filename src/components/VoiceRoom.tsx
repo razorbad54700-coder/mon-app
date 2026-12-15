@@ -11,6 +11,8 @@ import { SCREEN_PRESETS, setPrefs, usePrefs } from '../lib/prefs'
 import { canShareScreen, discardClip, joinVoice, leaveVoice, setScreenQuality, setStreamName, saveReplay, setUserVolume, startClip, startScreen, stopClip, stopScreen, toggleCamera, toggleDeafen, toggleMute, toggleScreenAudio, useVoice } from '../lib/voice'
 import { BUILTIN } from '../lib/sounds'
 import Arcade from './arcade/Arcade'
+import Watch from './Watch'
+import { subscribe } from '../lib/events'
 import { useArcade } from '../lib/arcade'
 
 type Desktop = {
@@ -110,6 +112,7 @@ export default function VoiceRoom({ server, channel, me, members, onChanged, sta
 }) {
   const v = useVoice()
   const prefs = usePrefs()
+  const [watchOpen, setWatchOpen] = useState(false)
   const [picker, setPicker] = useState(false)
   const [board, setBoard] = useState(false)
   const [games, setGames] = useState(false)
@@ -132,6 +135,14 @@ export default function VoiceRoom({ server, channel, me, members, onChanged, sta
   const perms = server.perms
   const textChannels = server.channels.filter((c) => c.type === 'text')
   const inRoom = v.channelId === channel.id
+  // quelqu'un lance une vidéo : le lecteur s'ouvre tout seul chez ceux qui sont dans le salon
+  useEffect(() => {
+    if (!inRoom) return
+    return subscribe((type, data) => {
+      const d = data as { channelId?: string; state?: unknown }
+      if (type === 'watch' && d.channelId === channel.id && d.state) setWatchOpen(true)
+    })
+  }, [inRoom, channel.id])
   const list = inRoom ? v.participants : server.voice?.[channel.id] ?? []
   const since = server.voiceSince?.[channel.id]
 
@@ -291,6 +302,7 @@ export default function VoiceRoom({ server, channel, me, members, onChanged, sta
 
       <div className="vroom">
         <div className="vmain">
+          {inRoom && watchOpen && <Watch channelId={channel.id} onClose={() => setWatchOpen(false)} />}
           <div className="vstage">
             {list.length === 0 ? (
               <div className="vempty-wrap"><div className="muted" style={{ textAlign: 'center' }}><h2>Personne dans ce salon pour l’instant</h2>Clique sur « Rejoindre le vocal » pour commencer.</div></div>
@@ -331,6 +343,7 @@ export default function VoiceRoom({ server, channel, me, members, onChanged, sta
           )}
           {clipMsg && <div className="banner" onClick={() => setClipMsg(null)}>{clipMsg}</div>}
           <div className="voice-controls">
+            {inRoom && <button className={'vbtn' + (watchOpen ? ' on' : '')} title="Regarder une vidéo ensemble" aria-label="Regarder une vidéo ensemble" onClick={() => setWatchOpen((x) => !x)}><span style={{ fontSize: 20 }}>📺</span></button>}
             <button className={'vbtn' + (arcade && arcade.phase !== 'over' ? ' on' : '')} title={arcade ? `Partie en cours : ${arcade.name}` : 'Salle de jeux'} aria-label="Salle de jeux" onClick={() => setGames(true)}>
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 11h4M8 9v4" /><circle cx="15.5" cy="10" r=".6" /><circle cx="17.5" cy="12" r=".6" /><path d="M17.3 5H6.7a4 4 0 0 0-3.9 3.2l-1 5.4A3 3 0 0 0 4.7 17c.9 0 1.7-.4 2.2-1.1L8 14.5h8l1.1 1.4c.5.7 1.3 1.1 2.2 1.1a3 3 0 0 0 2.9-3.4l-1-5.4A4 4 0 0 0 17.3 5Z" /></svg>
             </button>
