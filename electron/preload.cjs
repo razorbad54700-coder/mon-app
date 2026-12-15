@@ -14,7 +14,7 @@ contextBridge.exposeInMainWorld('monappDesktop', {
   // overlay en jeu : liste des personnes en vocal ({ name, avatar, speaking })
   // mise à jour automatique (version portable)
   canUpdate: () => ipcRenderer.invoke('update:can'),
-  downloadUpdate: (url) => ipcRenderer.invoke('update:download', url),
+  downloadUpdate: (url, sha256) => ipcRenderer.invoke('update:download', url, sha256),
   applyUpdate: () => ipcRenderer.invoke('update:apply'),
   onUpdateProgress: (cb) => {
     const h = (_e, n) => cb(Number(n) || 0)

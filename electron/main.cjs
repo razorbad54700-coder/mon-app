@@ -87,11 +87,22 @@ function updateUrlOk(u) {
   } catch { return false }
 }
 function sendUpd(ch, payload) { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send(ch, payload) }
+// YouTube refuse d'afficher ses vidéos intégrées quand la page vient d'un fichier local (file://) : on lui donne une origine valide
+app.whenReady().then(() => {
+  try {
+    session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['https://www.youtube.com/*', 'https://www.youtube-nocookie.com/*'] }, (d, cb) => {
+      d.requestHeaders['Referer'] = 'https://monapp.local/'
+      cb({ requestHeaders: d.requestHeaders })
+    })
+  } catch { /* sans conséquence */ }
+})
 ipcMain.handle('update:can', () => process.platform === 'win32' && Boolean(process.env.PORTABLE_EXECUTABLE_FILE))
-ipcMain.handle('update:download', async (_e, url) => {
+ipcMain.handle('update:download', async (_e, url, sha256) => {
   try {
     if (process.platform !== 'win32' || !process.env.PORTABLE_EXECUTABLE_FILE) return { ok: false, error: 'manual' }
     if (!updateUrlOk(url)) return { ok: false, error: 'url' }
+    // pas d'empreinte SHA-256 publiée par GitHub : on n'installe jamais un fichier non vérifiable (téléchargement manuel)
+    if (!/^[0-9a-f]{64}$/i.test(String(sha256 || ''))) return { ok: false, error: 'manual' }
     if (staged && fs.existsSync(staged.file)) return { ok: true, ready: true }
     const name = decodeURIComponent(path.basename(new URL(url).pathname)).replace(/[^\w.\- ]/g, '_')
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monapp-upd-'))
@@ -100,17 +111,20 @@ ipcMain.handle('update:download', async (_e, url) => {
     if (!res.ok || !res.body) return { ok: false, error: 'HTTP ' + res.status }
     const total = Number(res.headers.get('content-length')) || 0
     let got = 0, last = 0
+    const hash = require('crypto').createHash('sha256')
     const out = fs.createWriteStream(file)
     const reader = res.body.getReader()
     for (;;) {
       const { done, value } = await reader.read()
       if (done) break
       got += value.length
+      hash.update(value)
       if (!out.write(Buffer.from(value))) await new Promise((r) => out.once('drain', r))
       if (total && Date.now() - last > 300) { last = Date.now(); sendUpd('update:progress', Math.min(99, Math.round((got / total) * 100))) }
     }
     await new Promise((r) => out.end(r))
     if (total && got !== total) { fs.rmSync(dir, { recursive: true, force: true }); return { ok: false, error: 'incomplet' } }
+    if (hash.digest('hex') !== String(sha256).toLowerCase()) { fs.rmSync(dir, { recursive: true, force: true }); return { ok: false, error: 'empreinte différente : fichier refusé' } }
     if (got < 20 * 1024 * 1024) { fs.rmSync(dir, { recursive: true, force: true }); return { ok: false, error: 'fichier trop petit' } }
     staged = { file, name }
     sendUpd('update:progress', 100)

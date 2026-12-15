@@ -1,5 +1,21 @@
 # Journal des modifications
 
+## 0.18.0
+**Important : il faut Node.js 22.13 ou plus récent (Node 24 convient).**
+- **Base de données SQLite** à la place des gros fichiers JSON : plus solide en cas de coupure de courant, bien plus rapide avec beaucoup de messages. Au premier démarrage, `data.json` et `messages.json` sont convertis automatiquement (copie dans `sauvegardes`, anciens fichiers renommés en `.ancien`). Sauvegardes automatiques en `.db`, vérifiées. Le serveur refuse de démarrer sur une base abîmée et explique comment restaurer. Option `dbDir` pour mettre la base sur le disque interne. *(serveur : `store.js`)*
+- **Sécurité des comptes** : double sécurité par code à 6 chiffres (Google Authenticator et équivalents) avec 10 codes de secours ; liste des appareils connectés avec déconnexion à distance ; sessions qui expirent (60 jours sans activité, 180 jours maximum) et jamais stockées en clair ; avertissement quand une nouvelle connexion apparaît. Profil > Sécurité. *(serveur : `totp.js`, `cle-serveur.key` à ne jamais partager)*
+- **Mises à jour de l'.exe vérifiées** : l'empreinte SHA-256 publiée par GitHub est contrôlée avant toute installation ; sans empreinte, le téléchargement reste manuel.
+- **Protections** : limite de créations de comptes par adresse et par heure (`signupsParHeure`, 6 par défaut), page des règles `/cgu` (modifiable dans `data/cgu.txt`) liée à l'inscription, page de santé `/api/health` pour une surveillance externe, en-têtes de sécurité sur toutes les réponses.
+- **Démarrage automatique du serveur** avec Windows : `installer-demarrage-auto.bat` (et `retirer-demarrage-auto.bat`).
+- **Résumé de l'année** (Profil > Mon année) : messages, jours actifs, série record, heure et jour préférés, salons préférés, réactions, message le plus aimé. *(serveur : `social.js`)*
+- **Chercher des joueurs** (menu + d'un salon) : annonce avec jeu, places, durée ; les autres rejoignent en un clic.
+- **Statut Minecraft** : encart « 3/20 en ligne » dans la colonne du serveur (réglages du serveur > Niveaux & bots).
+- **Steam** : « joue à… » automatique (clé Steam à mettre dans `config.json`, compte lié par chaque personne).
+- **Défi du jour** dans la salle de jeux : un jeu choisi chaque jour, +40 pièces la première partie. **Série quotidienne tolérante** : un jour manqué est pardonné (série d'au moins 3 jours, une fois par semaine).
+- **Regarder une vidéo ensemble** : bouton 📺 dans les salons vocaux, lecture YouTube synchronisée.
+- **Mode léger** (Profil > Apparence), **message de bienvenue** pour les nouveaux comptes, **appli web installable** sur téléphone (« Ajouter à l'écran d'accueil »).
+- Serveur : nouveaux fichiers `store.js`, `totp.js`, `social.js` à placer à côté de `server.js`.
+
 ## 0.17.0
 - **Nouveaux jeux** (40 jeux au total) : **échecs** (toutes les règles : roque, prise en passant, promotion, mat, pat, nulle, abandon, proposition de nulle), **Cartes à couleurs** (jeu de 108 cartes dans l'esprit du UNO, avec un graphisme original), **poker Texas hold'em** (jetons, blindes qui montent, tapis, pots séparés, temps limité) et **Loup-garou** (5 à 16 personnes : loups, villageois, voyante, sorcière, chasseur). Classement général du serveur (victoires par jeu). *(serveur : `arcade.js`, `arcade2.js`, `chess.js`)*
 - **Thèmes** : thème clair et thème personnalisé (une couleur de base au choix, tout le reste s'accorde). Profil > Apparence.

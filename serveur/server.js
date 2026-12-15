@@ -18,7 +18,7 @@ const CLIP_DIR = dir('clips')
 const SOUND_DIR = dir('sons')
 
 // ---------- Configuration ----------
-const VERSION = '0.17.0'
+const VERSION = '0.18.0'
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json')
 let config
 try {
@@ -31,56 +31,91 @@ try {
   fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2))
 }
 
-// ---------- Stockage (de simples fichiers JSON) ----------
+// ---------- Stockage : base SQLite (v0.18). Les anciens fichiers JSON sont repris automatiquement au premier lancement ----------
 const DATA_FILE = path.join(DATA_DIR, 'data.json')
 const MSG_FILE = path.join(DATA_DIR, 'messages.json')
 const day = new Date().toISOString().slice(0, 10)
-
-function load(file, fallback, label) {
-  try {
-    const v = JSON.parse(fs.readFileSync(file, 'utf8'))
-    fs.copyFileSync(file, path.join(DATA_DIR, 'sauvegardes', `${path.basename(file, '.json')}-${day}.json`))
-    return v
-  } catch (e) {
-    if (e.code !== 'ENOENT') {
-      console.error(`Le fichier ${label} est illisible :`, e.message)
-      process.exit(1)
-    }
-    return fallback
+// Conseil : mettre « dbDir » dans config.json pour garder la base sur le disque interne (SSD) plutôt que sur un disque USB.
+const DB_DIR = config.dbDir ? path.resolve(config.dbDir) : DATA_DIR
+let STORE
+try {
+  STORE = require('./store.js').open({ file: path.join(DB_DIR, 'monapp.db'), dataDir: DATA_DIR })
+} catch (e) {
+  console.error(e.message)
+  process.exit(1)
+}
+{
+  const chk = STORE.integrity()
+  if (chk !== 'ok') {
+    console.error('La base de données semble abîmée (' + chk + ').')
+    console.error('Ne continue pas : va dans data\\sauvegardes, prends le fichier auto-monapp-….db le plus récent, copie-le à la place de monapp.db (serveur éteint), ou lance : node outils/restaurer.js NOM-DU-FICHIER.db')
+    process.exit(1)
   }
 }
-const db = Object.assign({ users: {}, sessions: {}, servers: {} }, load(DATA_FILE, {}, 'de données'))
-const msgs = load(MSG_FILE, {}, 'des messages') // { idDuSalon: [messages...] }
-
-function writeAtomic(file, data) {
-  const tmp = file + '.tmp'
-  fs.writeFileSync(tmp, JSON.stringify(data))
-  fs.renameSync(tmp, file)
+function readJson(file, label) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch (e) {
+    if (e.code === 'ENOENT') return null
+    console.error(`Le fichier ${label} est illisible :`, e.message)
+    process.exit(1)
+  }
 }
-let saveTimer = null
-let msgTimer = null
-function saveNow() {
-  writeAtomic(DATA_FILE, db)
-  writeAtomic(MSG_FILE, msgs)
+let db, msgs
+if (STORE.isEmpty()) {
+  // premier lancement en 0.18 (ou tout nouveau serveur) : on reprend data.json et messages.json s'ils existent
+  const oldDb = readJson(DATA_FILE, 'de données')
+  const oldMsgs = readJson(MSG_FILE, 'des messages')
+  db = Object.assign({ users: {}, sessions: {}, servers: {} }, oldDb || {})
+  msgs = oldMsgs || {}
+  if (oldDb || oldMsgs) {
+    for (const f of [DATA_FILE, MSG_FILE]) {
+      if (!fs.existsSync(f)) continue
+      fs.copyFileSync(f, path.join(DATA_DIR, 'sauvegardes', `avant-sqlite-${path.basename(f, '.json')}-${day}.json`))
+    }
+    STORE.importJson(db, msgs)
+    for (const f of [DATA_FILE, MSG_FILE]) if (fs.existsSync(f)) fs.renameSync(f, f + '.ancien')
+    console.log('  Base SQLite : tes anciennes données ont été reprises (les anciens fichiers sont gardés en .ancien et dans data/sauvegardes).')
+  }
+} else {
+  const L = STORE.loadAll()
+  db = Object.assign({ users: {}, sessions: {}, servers: {} }, L.db)
+  msgs = L.msgs
 }
 db.dms ??= {}
+
+let saveTimer = null
+let msgTimer = null
+let saveFails = 0
+function persist(fn) {
+  try {
+    fn()
+    saveFails = 0
+  } catch (e) {
+    if (saveFails++ % 20 === 0) console.error('ATTENTION : enregistrement impossible (' + e.message + '). Disque plein ou fichier verrouillé ?')
+  }
+}
+function saveNow() {
+  persist(() => { STORE.saveDb(db); STORE.saveMsgs(msgs) })
+}
 function save() {
   if (saveTimer) return
   saveTimer = setTimeout(() => {
     saveTimer = null
-    writeAtomic(DATA_FILE, db)
+    persist(() => STORE.saveDb(db))
   }, 400)
 }
 function saveMsgs() {
   if (msgTimer) return
   msgTimer = setTimeout(() => {
     msgTimer = null
-    writeAtomic(MSG_FILE, msgs)
+    persist(() => STORE.saveMsgs(msgs))
   }, 400)
 }
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
     saveNow()
+    STORE.close()
     process.exit(0)
   })
 }
@@ -204,11 +239,93 @@ const fullProfile = (u, self) => ({
 const usernameTaken = (n, exceptId) =>
   Object.values(db.users).some((u) => u.id !== exceptId && nameKey(u.username) === nameKey(n))
 
-function newSession(userId) {
+// ---------- Sessions (v0.18) : le jeton n'est jamais gardé en clair (seulement son empreinte), chaque connexion = un appareil ----------
+const sha = (t) => crypto.createHash('sha256').update(t).digest('hex')
+const SKEY = (t) => 'h:' + sha(t)
+const DAY_MS = 864e5
+const IDLE_MS = () => Math.max(1, Number(config.sessionJoursInactif) || 60) * DAY_MS // sans utilisation
+const ABS_MS = () => Math.max(1, Number(config.sessionJoursMax) || 180) * DAY_MS // durée maximale, même en usage continu
+// anciennes sessions (jeton en clair → empreinte) : personne n'est déconnecté
+for (const [k, v] of Object.entries(db.sessions)) {
+  if (k.startsWith('h:')) continue
+  delete db.sessions[k]
+  if (typeof v === 'string') db.sessions['h:' + sha(k)] = { u: v, created: Date.now(), last: Date.now(), name: 'Ancien appareil', ip: '' }
+}
+function deviceName(ua = '') {
+  const os = /Android/i.test(ua) ? 'Android' : /iPhone|iPad|iOS/i.test(ua) ? 'iPhone / iPad' : /Windows/i.test(ua) ? 'Windows' : /Mac OS X|Macintosh/i.test(ua) ? 'Mac' : /Linux/i.test(ua) ? 'Linux' : 'appareil inconnu'
+  const app = /Electron/i.test(ua) ? 'Appli MonApp' : /; wv\)|Capacitor/i.test(ua) ? 'Appli MonApp' : /Edg\//.test(ua) ? 'Edge' : /OPR\/|Opera/.test(ua) ? 'Opera' : /Firefox/i.test(ua) ? 'Firefox' : /Chrome|CriOS/i.test(ua) ? 'Chrome' : /Safari/i.test(ua) ? 'Safari' : 'Navigateur'
+  return `${app} sur ${os}`
+}
+const ipShort = (ip = '') => (ip.includes(':') ? ip.split(':').slice(0, 3).join(':') + ':…' : ip.split('.').slice(0, 3).join('.') + '.x')
+function newSession(userId, req) {
   const token = crypto.randomBytes(32).toString('hex')
-  db.sessions[token] = userId
+  const name = deviceName(req ? String(req.headers['user-agent'] || '') : '')
+  const known = Object.values(db.sessions).some((x) => x.u === userId && x.name === name)
+  db.sessions[SKEY(token)] = { u: userId, created: Date.now(), last: Date.now(), name, ip: req ? ipShort(clientIp(req)) : '' }
+  // alerte « nouvelle connexion » sur les autres appareils ouverts
+  if (!known && Object.values(db.sessions).filter((x) => x.u === userId).length > 1)
+    for (const c of clients) if (c.userId === userId) push(c, 'notice', { text: `Nouvelle connexion à ton compte : ${name}. Ce n'est pas toi ? Profil > Sécurité > Appareils connectés.` })
   save()
   return token
+}
+// retrouve la session d'un jeton (et la fait expirer si elle est trop vieille)
+function getSession(token) {
+  if (typeof token !== 'string' || !token) return null
+  const k = SKEY(token)
+  const r = db.sessions[k]
+  if (!r) return null
+  const now = Date.now()
+  if (now - r.last > IDLE_MS() || now - r.created > ABS_MS()) {
+    delete db.sessions[k]
+    save()
+    return null
+  }
+  if (now - r.last > 5 * 60e3) { r.last = now; save() }
+  return r
+}
+// ---------- Double sécurité (code à 6 chiffres) ----------
+const TOTP = require('./totp.js')
+const KEY_FILE = path.join(DATA_DIR, 'cle-serveur.key')
+let BOX
+{
+  let k
+  try { k = Buffer.from(fs.readFileSync(KEY_FILE, 'utf8').trim(), 'hex') } catch { k = null }
+  if (!k || k.length !== 32) {
+    k = crypto.randomBytes(32)
+    fs.writeFileSync(KEY_FILE, k.toString('hex'), { mode: 0o600 })
+  }
+  BOX = TOTP.box(k)
+}
+const tickets = new Map() // ticket -> { userId, exp, tries } (connexion en attente du code)
+function issueTicket(userId) {
+  for (const [k, v] of tickets) if (v.exp < Date.now()) tickets.delete(k)
+  const t = crypto.randomBytes(24).toString('hex')
+  tickets.set(t, { userId, exp: Date.now() + 5 * 60e3, tries: 0 })
+  return t
+}
+// vérifie un code TOTP (une seule utilisation par code) ou un code de secours ; renvoie true/false
+function checkSecondFactor(user, code) {
+  const t = user.totp
+  if (!t || !t.enabled) return false
+  const clean = String(code || '').trim()
+  if (/^\d{3}\s?\d{3}$/.test(clean)) {
+    let secret
+    try { secret = BOX.dec(t.secret) } catch { return false }
+    const step = TOTP.verify(secret, clean, { lastStep: t.last ?? -1 })
+    if (step === null) return false
+    t.last = step
+    save()
+    return true
+  }
+  const h = TOTP.hashCode(clean)
+  const i = (t.backup || []).indexOf(h)
+  if (i < 0) return false
+  t.backup.splice(i, 1)
+  save()
+  return true
+}
+const dropSessionsOf = (userId, exceptKey) => {
+  for (const k of Object.keys(db.sessions)) if (db.sessions[k].u === userId && k !== exceptKey) delete db.sessions[k]
 }
 
 
@@ -656,6 +773,7 @@ function msgView(m, s) {
   if (EX) EX.fixAuthor(m, author)
   return {
     ...(EX ? EX.extraView(m) : {}),
+    ...(SO ? SO.extraView(m) : {}),
     id: m.id, channelId: m.channelId, author, content: m.content,
     image_url: m.image ? `/api/images/${m.image}` : null,
     clip_url: m.clip ? `/api/clips/${m.clip}` : null,
@@ -919,14 +1037,23 @@ function track(u, stat, n = 1) {
   checkBadges(u)
   save()
 }
+// Série tolérante : un seul jour manqué est pardonné (si la série est d'au moins 3 jours, et 1 fois par semaine)
+const daysAgo = (n) => new Date(Date.now() - n * 864e5).toLocaleDateString('sv')
+function streakNext(u) {
+  if (u.daily.last === today()) return { streak: u.daily.streak, saved: false }
+  if (u.daily.last === yesterday()) return { streak: u.daily.streak + 1, saved: false }
+  if (u.daily.last === daysAgo(2) && u.daily.streak >= 3 && (!u.daily.freezeAt || Date.now() - u.daily.freezeAt > 7 * 864e5)) return { streak: u.daily.streak + 1, saved: true }
+  return { streak: 1, saved: false }
+}
 const dailyReward = (streak) => 50 + Math.min(Math.max(streak - 1, 0), 5) * 10
 function ecoView(u) {
   eco(u)
   const claimedToday = u.daily.last === today()
-  const nextStreak = claimedToday ? u.daily.streak : u.daily.last === yesterday() ? u.daily.streak + 1 : 1
+  const nx = streakNext(u)
+  const nextStreak = nx.streak
   return {
     coins: u.coins,
-    daily: { canClaim: !claimedToday, streak: u.daily.streak, reward: dailyReward(nextStreak) },
+    daily: { canClaim: !claimedToday, streak: u.daily.streak, reward: dailyReward(nextStreak), savesStreak: !claimedToday && nx.saved },
     quests: u.id === FOUNDER_ID
       ? u.quests.ids.map((id) => ({ ...QUEST_BY[id], stat: undefined, progress: QUEST_BY[id].goal, claimed: true }))
       : u.quests.ids.map((id) => ({ ...QUEST_BY[id], stat: undefined, progress: u.quests.progress[id] || 0, claimed: u.quests.claimed.includes(id) })),
@@ -1051,10 +1178,35 @@ function limit(req) {
   if (++a.n > 20) throw new HttpError(429, 'Trop de tentatives, réessaie dans quelques minutes.')
 }
 
+// Anti-raid : nombre de créations de comptes par adresse et par heure (config.signupsParHeure, 6 par défaut ; 0 = pas de limite)
+const signupLog = new Map()
+function signupLimit(req) {
+  const max = config.signupsParHeure === undefined ? 6 : Number(config.signupsParHeure)
+  if (!(max > 0)) return
+  const ip = clientIp(req), now = Date.now()
+  const list = (signupLog.get(ip) || []).filter((t) => now - t < 3600e3)
+  if (list.length >= max) throw new HttpError(429, 'Trop de comptes créés depuis cette connexion. Réessaie dans une heure.')
+  list.push(now)
+  signupLog.set(ip, list)
+}
+setInterval(() => { const now = Date.now(); for (const [k, v] of signupLog) if (!v.some((t) => now - t < 3600e3)) signupLog.delete(k) }, 600e3).unref()
+
+const CGU_DEFAUT = `Règles de ce serveur
+
+1. Respecte les autres : pas d'insultes, de harcèlement, de menaces ni de discrimination.
+2. Pas de contenu sexuel, violent ou choquant, et rien qui concerne des mineurs de façon inappropriée.
+3. Pas de spam, de pub, de liens piégés ni de faux comptes.
+4. Ne partage pas les informations privées de quelqu'un (adresse, téléphone, photos) sans son accord.
+5. Les administrateurs peuvent supprimer un message ou un compte qui ne respecte pas ces règles.
+6. Pour signaler un problème, utilise le bouton « Signaler » sur un message ou contacte un administrateur.
+7. Tes messages sont stockés sur le serveur de l'administrateur. Tu peux demander la suppression de ton compte.
+
+L'administrateur peut modifier ce texte dans le fichier data/cgu.txt.`
+
 // ---------- HTTP ----------
 function send(res, status, body, headers = {}) {
   const data = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...headers })
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', ...headers })
   res.end(data)
 }
 
@@ -1085,8 +1237,8 @@ async function readBody(req, max = 400 * 1024) {
 
 function authUser(req) {
   const m = /^Bearer (\w+)$/.exec(req.headers.authorization || '')
-  const id = m && db.sessions[m[1]]
-  const user = id && db.users[id]
+  const sess = m && getSession(m[1])
+  const user = sess && db.users[sess.u]
   if (!user || user.disabled) throw new HttpError(401, 'Session expirée, reconnecte-toi.')
   user.lastSeen = Date.now()
   return { user, token: m[1] }
@@ -1163,7 +1315,7 @@ async function latestRelease() {
     const j = await r.json()
     upd.data = {
       enabled: true, version: String(j.tag_name || '').replace(/^v/, ''), page: j.html_url, notes: String(j.body || '').slice(0, 500),
-      assets: (j.assets || []).map((a) => ({ name: a.name, url: a.browser_download_url })),
+      assets: (j.assets || []).map((a) => ({ name: a.name, url: a.browser_download_url, sha256: /^sha256:[0-9a-f]{64}$/i.test(a.digest || '') ? a.digest.slice(7).toLowerCase() : undefined })),
     }
   } catch (e) {
     upd.data = { enabled: true, error: 'Impossible de contacter GitHub : ' + e.message }
@@ -1273,10 +1425,21 @@ async function route(req, res) {
   if (EX && EX.pub(req, res, p, method, url)) return
 
   // ===== Appli web (pages hors /api) =====
-  if ((method === 'GET' || method === 'HEAD') && !p.startsWith('/api/') && p !== '/google' && serveWeb(req, res, p)) return
-  if ((method === 'GET' || method === 'HEAD') && !p.startsWith('/api/') && p !== '/google') throw new HttpError(404, 'Page introuvable.')
+  if ((method === 'GET' || method === 'HEAD') && !p.startsWith('/api/') && p !== '/google' && p !== '/cgu' && serveWeb(req, res, p)) return
+  if ((method === 'GET' || method === 'HEAD') && !p.startsWith('/api/') && p !== '/google' && p !== '/cgu') throw new HttpError(404, 'Page introuvable.')
 
   // ===== Public =====
+  if (p === '/api/health' && (method === 'GET' || method === 'HEAD')) {
+    let dbOk = true
+    try { STORE._sql.prepare('SELECT 1').get() } catch { dbOk = false }
+    return send(res, dbOk ? 200 : 503, { ok: dbOk, version: VERSION, uptime: Math.round(process.uptime()), connectes: clients.size })
+  }
+  if (p === '/cgu' && method === 'GET') {
+    let txt = CGU_DEFAUT
+    try { txt = fs.readFileSync(path.join(DATA_DIR, 'cgu.txt'), 'utf8').slice(0, 20000) } catch {}
+    const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])
+    return send(res, 200, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Règles de MonApp</title><body style="font-family:system-ui;background:#0b0f19;color:#dbdee1;max-width:640px;margin:40px auto;padding:0 16px;line-height:1.6;white-space:pre-wrap">${esc(txt)}</body>`, { 'Content-Type': 'text/html; charset=utf-8' })
+  }
   if (p === '/api/ping' && method === 'GET')
     return send(res, 200, { ok: true, app: 'MonApp', version: 13, signupCode: Boolean(config.codeInscription), google: Boolean(config.googleClientId), web: Boolean(webReady()), publicUrl: publicUrl() })
   if (p === '/api/update' && method === 'GET') return send(res, 200, await latestRelease())
@@ -1297,7 +1460,7 @@ async function route(req, res) {
 
   if (p === '/api/events' && method === 'GET') {
     const t = url.searchParams.get('token') || ''
-    const userId = db.sessions[t]
+    const userId = getSession(t)?.u
     if (!userId || !db.users[userId]) throw new HttpError(401, 'Session expirée, reconnecte-toi.')
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' })
     res.write(': connecté\n\n')
@@ -1360,7 +1523,7 @@ async function route(req, res) {
       }
       db.users[u.id] = u
     }
-    st.result = { token: newSession(u.id), user: pub(u, true) }
+    st.result = u.totp?.enabled ? { need2fa: true, ticket: issueTicket(u.id) } : { token: newSession(u.id, req), user: pub(u, true) }
     save()
     return send(res, 200, { ok: true })
   }
@@ -1379,6 +1542,7 @@ async function route(req, res) {
     const b = await readBody(req)
     if (config.codeInscription && String(b.signupCode || '').trim().toUpperCase() !== String(config.codeInscription).toUpperCase())
       throw new HttpError(403, "Code d'inscription incorrect.")
+    signupLimit(req)
     const username = name(b.username, 1, 64, 'Pseudo')
     if (typeof b.password !== 'string' || b.password.length < 6 || b.password.length > 200)
       throw bad('Le mot de passe doit faire au moins 6 caractères.')
@@ -1391,7 +1555,7 @@ async function route(req, res) {
       created: Date.now(), lastSeen: Date.now(),
     }
     db.users[user.id] = user
-    const token = newSession(user.id)
+    const token = newSession(user.id, req)
     save()
     return send(res, 201, { token, user: pub(user, true) })
   }
@@ -1404,18 +1568,96 @@ async function route(req, res) {
     if (!user || user.googleOnly || typeof b.password !== 'string' || !sameHash(hash(b.password, user.salt), user.hash))
       throw new HttpError(401, 'Pseudo ou mot de passe incorrect.')
     if (user.disabled) throw new HttpError(403, 'Ce compte a été désactivé par le fondateur.')
+    if (user.totp?.enabled) return send(res, 200, { need2fa: true, ticket: issueTicket(user.id) })
     user.lastSeen = Date.now()
-    return send(res, 200, { token: newSession(user.id), user: pub(user, true) })
+    return send(res, 200, { token: newSession(user.id, req), user: pub(user, true) })
+  }
+
+  if (p === '/api/login/2fa' && method === 'POST') {
+    limit(req)
+    const b = await readBody(req)
+    const t = tickets.get(String(b.ticket || ''))
+    if (!t || t.exp < Date.now()) throw new HttpError(401, 'La connexion a expiré, recommence.')
+    const u = db.users[t.userId]
+    if (!u || u.disabled) throw new HttpError(401, 'Compte introuvable.')
+    if (++t.tries > 5) { tickets.delete(b.ticket); throw new HttpError(429, 'Trop d’essais, recommence la connexion.') }
+    if (!checkSecondFactor(u, b.code)) throw new HttpError(401, 'Code incorrect.')
+    tickets.delete(b.ticket)
+    u.lastSeen = Date.now()
+    return send(res, 200, { token: newSession(u.id, req), user: pub(u, true) })
   }
 
   // ===== Connecté =====
   const { user, token } = authUser(req)
   if (EX && (await EX.handle(req, res, p, method, url, user))) return
   if (AR && (await AR.handle(req, res, p, method, url, user))) return
+  if (SO && (await SO.handle(req, res, p, method, url, user))) return
 
   if (p === '/api/logout' && method === 'POST') {
-    delete db.sessions[token]
+    delete db.sessions[SKEY(token)]
     leaveVoice(user.id)
+    save()
+    return send(res, 200, { ok: true })
+  }
+
+  // ----- Double sécurité -----
+  if (p === '/api/me/2fa' && method === 'GET')
+    return send(res, 200, { enabled: Boolean(user.totp?.enabled), backupLeft: (user.totp?.backup || []).length })
+  if (p === '/api/me/2fa/setup' && method === 'POST') {
+    if (user.totp?.enabled) throw bad('La double sécurité est déjà active.')
+    const secret = TOTP.newSecret()
+    user.totp = { secret: BOX.enc(secret), enabled: false }
+    save()
+    return send(res, 200, { secret, uri: TOTP.uri(secret, user.username) })
+  }
+  if (p === '/api/me/2fa/enable' && method === 'POST') {
+    const b = await readBody(req)
+    if (!user.totp || user.totp.enabled) throw bad('Commence par « Activer ».')
+    if ((user.totp.tries = (user.totp.tries || 0) + 1) > 8) { user.totp = undefined; save(); throw new HttpError(429, 'Trop d’essais, recommence.') }
+    let step = null
+    try { step = TOTP.verify(BOX.dec(user.totp.secret), b.code) } catch { /* secret illisible */ }
+    if (step === null) { save(); throw bad('Code incorrect : vérifie l’heure de ton téléphone et réessaie.') }
+    const codes = TOTP.backupCodes(10)
+    user.totp = { secret: user.totp.secret, enabled: true, last: step, backup: codes.map(TOTP.hashCode), since: Date.now() }
+    save()
+    return send(res, 200, { ok: true, backupCodes: codes })
+  }
+  if (p === '/api/me/2fa/backup' && method === 'POST') {
+    const b = await readBody(req)
+    if (!checkSecondFactor(user, b.code)) throw bad('Code incorrect.')
+    const codes = TOTP.backupCodes(10)
+    user.totp.backup = codes.map(TOTP.hashCode)
+    save()
+    return send(res, 200, { ok: true, backupCodes: codes })
+  }
+  if (p === '/api/me/2fa/disable' && method === 'POST') {
+    const b = await readBody(req)
+    if (!user.totp?.enabled) throw bad('La double sécurité n’est pas active.')
+    if (!user.googleOnly && !sameHash(hash(String(b.password || ''), user.salt), user.hash)) throw bad('Mot de passe incorrect.')
+    if (!checkSecondFactor(user, b.code)) throw bad('Code incorrect.')
+    user.totp = undefined
+    save()
+    return send(res, 200, { ok: true })
+  }
+
+  // ----- Appareils connectés -----
+  if (p === '/api/me/sessions' && method === 'GET') {
+    const mine = SKEY(token)
+    const rows = Object.entries(db.sessions).filter(([, v]) => v.u === user.id)
+      .map(([k, v]) => ({ id: k.slice(2, 18), name: v.name, ip: v.ip, created: v.created, last: v.last, current: k === mine }))
+      .sort((a, b) => b.last - a.last)
+    return send(res, 200, { sessions: rows })
+  }
+  if (p === '/api/me/sessions/revoke-others' && method === 'POST') {
+    dropSessionsOf(user.id, SKEY(token))
+    save()
+    return send(res, 200, { ok: true })
+  }
+  if ((m = /^\/api\/me\/sessions\/([0-9a-f]{16})$/.exec(p)) && method === 'DELETE') {
+    const k = Object.keys(db.sessions).find((x) => db.sessions[x].u === user.id && x.slice(2, 18) === m[1])
+    if (!k) throw new HttpError(404, 'Appareil introuvable.')
+    if (k === SKEY(token)) throw bad('Utilise « Se déconnecter » pour cet appareil.')
+    delete db.sessions[k]
     save()
     return send(res, 200, { ok: true })
   }
@@ -1426,14 +1668,16 @@ async function route(req, res) {
   if (p === '/api/economy/daily' && method === 'POST') {
     eco(user)
     if (user.daily.last === today()) throw bad("Tu as déjà récupéré ta récompense aujourd'hui.")
-    user.daily.streak = user.daily.last === yesterday() ? user.daily.streak + 1 : 1
+    const nx = streakNext(user)
+    user.daily.streak = nx.streak
+    if (nx.saved) user.daily.freezeAt = Date.now()
     user.daily.last = today()
     user.stats.maxStreak = Math.max(user.stats.maxStreak, user.daily.streak)
     const reward = dailyReward(user.daily.streak)
     earn(user, reward)
     checkBadges(user)
     save()
-    return send(res, 200, { reward, economy: ecoView(user) })
+    return send(res, 200, { reward, savedStreak: nx.saved, economy: ecoView(user) })
   }
 
   if ((m = /^\/api\/economy\/quests\/([\w-]+)\/claim$/.exec(p)) && method === 'POST') {
@@ -1746,7 +1990,7 @@ async function route(req, res) {
       if (m[2] === 'disable') {
         target.disabled = Boolean(b.disabled)
         if (target.disabled) {
-          for (const t of Object.keys(db.sessions)) if (db.sessions[t] === target.id) delete db.sessions[t]
+          dropSessionsOf(target.id)
           for (const c of [...clients]) if (c.userId === target.id) { try { c.res.end() } catch {} clients.delete(c) }
           leaveVoice(target.id)
         }
@@ -1758,7 +2002,7 @@ async function route(req, res) {
         target.salt = crypto.randomBytes(16).toString('hex')
         target.hash = hash(b.password, target.salt)
         target.googleOnly = false
-        for (const t of Object.keys(db.sessions)) if (db.sessions[t] === target.id) delete db.sessions[t]
+        dropSessionsOf(target.id)
         save()
         return send(res, 200, { ok: true })
       }
@@ -3059,12 +3303,14 @@ let EX = null
 EX = require('./extras.js')({
   db, msgs, config, DATA_DIR, IMG_DIR, CLIP_DIR, SOUND_DIR, BOUTIQUE, VERSION,
   send, readBody, readRaw, HttpError, bad, forbidden, uid, freeText, name,
-  saveNow, save, saveMsgs, clients, voice, serverOfChannel, eco, earn, notify, today, SHOP, SHOP_BY, ecoView, checkBadges, FOUNDER_ID,
+  STORE, getSession, saveNow, save, saveMsgs, clients, voice, serverOfChannel, eco, earn, notify, today, SHOP, SHOP_BY, ecoView, checkBadges, FOUNDER_ID,
   pub, serverFor, findChannelServer, channelOf, canSee, need, audit, broadcast, push, msgView, pushMessage, removeMessageFiles,
   extractMentions, checkCanPost, requireAccepted, serverView,
 })
+let SO = null
+SO = require('./social.js')({ voice, voiceChannelOf, serverOfChannel, db, msgs, config, send, readBody, bad, HttpError, save, saveMsgs, FOUNDER_ID, freeText, serverFor, need, has, forbidden, findChannelServer, channelOf, checkCanPost, requireAccepted, pushMessage, msgView, broadcast, notify })
 let AR = null
-AR = require('./arcade.js')({ db, send, readBody, bad, HttpError, clients, push, save, serverOfChannel, canSee, findChannelServer, has })
+AR = require('./arcade.js')({ db, send, readBody, bad, HttpError, clients, push, save, serverOfChannel, canSee, findChannelServer, has, eco, earn, checkBadges })
 
 const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*')

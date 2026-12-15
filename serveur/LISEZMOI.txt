@@ -111,13 +111,35 @@ Créer une clé sur https://developers.giphy.com et l'ajouter dans config.json :
 
 SAUVEGARDES
 -----------
-Automatiques dans data/sauvegardes (toutes les 6 h, 40 conservées). Réglage dans config.json :
+Automatiques dans data/sauvegardes (toutes les 6 h, 40 conservées, fichiers auto-monapp-….db, vérifiés). Réglage dans config.json :
     "sauvegardeHeures": 6, "sauvegardesGardees": 40, "quotaMo": 2048
-Restauration : arrêter le serveur, puis « node outils/restaurer.js NOM-DU-FICHIER.json.gz » (nom exact dans data/sauvegardes ; répéter pour le fichier « messages » si besoin). L'ancien fichier est conservé en .avant-restauration.
+Restauration : arrêter le serveur, puis « node outils\restaurer.js auto-monapp-2026-12-01_10h30.db » (nom exact dans data/sauvegardes). L'ancienne base est conservée en .avant-restauration.
+Conseil : copie de temps en temps le dossier « sauvegardes » sur une clé USB ou un autre disque (si le PC tombe en panne, les sauvegardes sur le même disque partent avec lui).
+
+BASE DE DONNÉES (SQLite, depuis la 0.18)
+----------------------------------------
+- Il faut Node.js 22.13 ou plus récent (Node 24 convient) : « node -v » dans une fenêtre cmd.
+- Au premier démarrage, data.json et messages.json sont convertis automatiquement dans data/monapp.db. Les anciens fichiers sont renommés en « .ancien » et une copie est faite dans data/sauvegardes. Ne les supprime qu'après avoir vérifié que tout est en place.
+- Ne copie jamais monapp.db pendant que le serveur tourne (utilise les sauvegardes automatiques). Ne supprime pas monapp.db-wal ni monapp.db-shm.
+- Pour mettre la base sur le disque interne (plus rapide et plus sûr qu'une clé USB) : "dbDir": "C:\\MonAppDonnees" dans config.json.
+- data/cle-serveur.key sert à chiffrer les secrets de la double sécurité : ne la partage jamais et garde-en une copie avec tes sauvegardes.
+
+SÉCURITÉ DES COMPTES
+--------------------
+- Chaque personne peut activer la double sécurité dans Profil > Sécurité (appli d'authentification : Google Authenticator, Microsoft Authenticator, Aegis, 2FAS…) et note ses 10 codes de secours.
+- Profil > Sécurité > Appareils connectés : voir et déconnecter les appareils. Une session expire après 60 jours sans activité (réglable : "sessionJoursInactif") et 180 jours au plus ("sessionJoursMax").
+- Anti-raid : 6 créations de compte par adresse et par heure ("signupsParHeure", 0 pour désactiver).
+- Règles du serveur : texte affiché à l'adresse /cgu, modifiable dans data/cgu.txt (lien visible à l'inscription).
+- Le serveur ne demande jamais de pièce d'identité ni d'âge.
+
+DÉMARRAGE AUTOMATIQUE
+---------------------
+Double-clique sur « installer-demarrage-auto.bat » : le serveur se lance tout seul à l'ouverture de ta session Windows (fenêtre réduite). Pour annuler : « retirer-demarrage-auto.bat ». Dans Windows, règle aussi « Options d'alimentation > Mettre en veille : jamais » pour que le PC ne s'endorme pas.
 
 SUPERVISION
 -----------
 Page d'état publique : http://ADRESSE:PORT/status (connectés, version, dernière sauvegarde).
+Test de santé pour un service de surveillance (UptimeRobot, Better Stack… gratuits) : https://ADRESSE/api/health répond {"ok":true} (code 503 si la base est inaccessible). Ils t'envoient un message si le serveur ne répond plus.
 Les fichiers .bat relancent le serveur après un arrêt inattendu ou un redémarrage demandé depuis le panneau d'administration.
 
 WEBHOOKS
@@ -132,3 +154,25 @@ Changer le mot de passe : « node outils/hash-fondateur.js "NouveauMotDePasse" �
 BOOSTS
 ------
 Un boost coûte 400 pièces et dure 30 jours (constantes BOOST_PRICE et BOOST_DAYS dans server.js). Le paiement par carte n'est pas branché.
+
+STEAM « JOUE À… » (facultatif)
+-------------------------------
+1. Sur https://steamcommunity.com/dev/apikey, créer une clé (nom de domaine : n'importe lequel). L'ajouter dans config.json : "steamKey": "CLE". Relancer le serveur.
+2. Chaque personne lie son compte dans Profil > Compte > Steam (identifiant à 17 chiffres, visible sur steamid.io). Son profil Steam et ses « détails de jeu » doivent être publics.
+3. Le jeu en cours s'affiche alors comme activité (vérification chaque minute).
+
+STATUT MINECRAFT
+----------------
+Réglages du serveur > « Niveaux & bots » > « Serveur Minecraft » : adresse (mc.monserveur.fr ou mc.monserveur.fr:25566). Un encart « 3/20 en ligne » apparaît dans la colonne du serveur. Les adresses de ton propre PC ou de ton réseau local ne sont acceptées que pour le compte fondateur.
+
+CHERCHER DES JOUEURS, RÉSUMÉ DE L'ANNÉE, DÉFI DU JOUR
+-----------------------------------------------------
+Rien à régler. Menu + d'un salon > « Chercher des joueurs » ; Profil > « Mon année » ; salle de jeux > bandeau « Défi du jour ».
+
+REGARDER UNE VIDÉO ENSEMBLE
+---------------------------
+Bouton 📺 dans un salon vocal : coller un lien YouTube, la lecture est synchronisée pour tout le salon. Certaines vidéos interdisent l'intégration : elles ne peuvent pas être lues ainsi.
+
+INSTALLER L'APPLI WEB SUR TÉLÉPHONE
+-----------------------------------
+Ouvrir l'adresse https du serveur dans Chrome (Android) ou Safari (iPhone), puis menu > « Ajouter à l'écran d'accueil ». Les notifications du téléphone ne fonctionnent que dans l'application Android.

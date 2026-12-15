@@ -811,6 +811,7 @@ const SOLO_LIST = Object.entries(SOLO).map(([id, v]) => ({ id, name: v[0], max: 
 // ---------------------------------------------------------------- module serveur
 module.exports = function init(X) {
   const { db, send, readBody, bad, HttpError, clients, push, save } = X
+  const dayKey = () => new Date().toLocaleDateString('sv')
   db.arcade = db.arcade || { best: {} }
   db.arcade.stats = db.arcade.stats || {} // classement général : { idJoueur: { jeu: { w: victoires, p: parties } } }
   const sessions = new Map() // idSalon -> session
@@ -916,7 +917,42 @@ module.exports = function init(X) {
     if (!prev || (def[2] ? score < prev.score : score > prev.score)) { b[uid] = { score, at: now() }; save() }
   }
 
+  // Défi du jour : un jeu d'arcade choisi chaque jour (le même pour tout le monde), bonus une fois par jour
+  const DAILY_BONUS = 40
+  function dailyGame(d = dayKey()) {
+    const ids = Object.keys(SOLO)
+    let h = 0
+    for (const ch of d) h = (h * 31 + ch.charCodeAt(0)) >>> 0
+    return ids[h % ids.length]
+  }
+  function dailyBoard(d = dayKey()) {
+    db.arcade.daily = db.arcade.daily || {}
+    for (const k of Object.keys(db.arcade.daily)) if (k !== d) delete db.arcade.daily[k] // on ne garde que le jour en cours
+    return (db.arcade.daily[d] = db.arcade.daily[d] || {})
+  }
+  function dailyRecord(user, id, score) {
+    if (id !== dailyGame() || !Number.isFinite(score)) return null
+    const board = dailyBoard()
+    const def = SOLO[id]
+    const prev = board[user.id]
+    const better = !prev || (def[2] ? score < prev.score : score > prev.score)
+    let bonus = 0
+    if (!prev) {
+      bonus = DAILY_BONUS
+      if (X.eco && X.earn) { X.eco(user); X.earn(user, bonus); if (X.checkBadges) X.checkBadges(user) }
+    }
+    if (better) board[user.id] = { score, at: now() }
+    save()
+    return { bonus, best: better }
+  }
+
   async function handle(req, res, p, method, url, user) {
+    if (p === '/api/arcade/daily' && method === 'GET') {
+      const id = dailyGame(), def = SOLO[id], board = dailyBoard()
+      const rows = Object.entries(board).map(([u, v]) => ({ name: uname(u), score: v.score })).sort((a, b) => (def[2] ? a.score - b.score : b.score - a.score)).slice(0, 5)
+      send(res, 200, { game: id, name: def[0], lower: def[2] === 1, bonus: DAILY_BONUS, done: Boolean(board[user.id]), mine: board[user.id] ? board[user.id].score : null, rows })
+      return true
+    }
     let m
     if (p === '/api/arcade/games' && method === 'GET') { send(res, 200, { games: CATALOG, solo: SOLO_LIST }); return true }
     if (p === '/api/arcade/best' && method === 'GET') {
@@ -996,7 +1032,12 @@ module.exports = function init(X) {
         if (s.phase !== 'play') throw bad('La partie n’est pas en cours.')
         if (typeof b !== 'object' || !b) throw bad('Action invalide.')
         engineAct(s, user.id, b)
-        if (s.engine === 'solo' && b.final) recordBest(user.id, s.variant, Math.round(Number(b.score)))
+        if (s.engine === 'solo' && b.final) {
+          const sc = Math.round(Number(b.score))
+          recordBest(user.id, s.variant, sc)
+          const dr = SOLO[s.variant] && sc >= 0 && sc <= SOLO[s.variant][1] ? dailyRecord(user, s.variant, sc) : null
+          if (dr && dr.bonus) { send(res, 200, { ok: true, dailyBonus: dr.bonus }); notify(s); return true }
+        }
         if (s.quiet) { send(res, 200, { ok: true }); return true }
       }
       notify(s)

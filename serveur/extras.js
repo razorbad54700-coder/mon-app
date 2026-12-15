@@ -33,25 +33,25 @@ module.exports = function init(X) {
   }
   function pruneBackups() {
     const keep = Math.max(3, Number(config.sauvegardesGardees) || 40)
+    const files = fs.readdirSync(BK_DIR).filter((f) => f.startsWith('auto-monapp-') && f.endsWith('.db')).sort().reverse()
+    for (const f of files.slice(keep)) fs.unlink(path.join(BK_DIR, f), () => {})
+    // anciennes sauvegardes JSON (avant la 0.18) : on ne garde que les plus récentes
     for (const kind of ['data', 'messages']) {
-      const files = fs.readdirSync(BK_DIR).filter((f) => f.startsWith(`auto-${kind}-`) && f.endsWith('.json.gz')).sort().reverse()
-      for (const f of files.slice(keep)) fs.unlink(path.join(BK_DIR, f), () => {})
+      const old = fs.readdirSync(BK_DIR).filter((f) => f.startsWith(`auto-${kind}-`) && f.endsWith('.json.gz')).sort().reverse()
+      for (const f of old.slice(keep)) fs.unlink(path.join(BK_DIR, f), () => {})
     }
   }
   function backupNow(reason = 'auto') {
     X.saveNow()
     const st = stamp()
-    for (const kind of ['data', 'messages']) {
-      const src = path.join(DATA_DIR, `${kind}.json`)
-      if (!fs.existsSync(src)) continue
-      fs.writeFileSync(path.join(BK_DIR, `auto-${kind}-${st}.json.gz`), zlib.gzipSync(fs.readFileSync(src)))
-    }
+    // VACUUM INTO : copie cohérente de la base (jamais une copie brute du fichier), vérifiée juste après
+    X.STORE.backup(path.join(BK_DIR, `auto-monapp-${st}.db`))
     pruneBackups()
     lastBackup = { at: now(), reason, name: st }
     return lastBackup
   }
   function listBackups() {
-    return fs.readdirSync(BK_DIR).filter((f) => f.startsWith('auto-') && f.endsWith('.json.gz')).sort().reverse().slice(0, 80)
+    return fs.readdirSync(BK_DIR).filter((f) => f.startsWith('auto-') && (f.endsWith('.json.gz') || f.endsWith('.db'))).sort().reverse().slice(0, 80)
       .map((f) => ({ file: f, bytes: fs.statSync(path.join(BK_DIR, f)).size }))
   }
   const BK_EVERY = Math.max(0.02, Number(config.sauvegardeHeures) || 6) * 3600e3
@@ -617,7 +617,7 @@ ${row('Dernière sauvegarde', i.lastBackup ? new Date(i.lastBackup).toLocaleStri
     }
     if (p === '/api/preview-img' && method === 'GET') {
       const t = url.searchParams.get('token') || ''
-      if (!db.sessions[t]) { send(res, 401, { error: 'Session expirée.' }); return true }
+      if (!X.getSession(t)) { send(res, 401, { error: 'Session expirée.' }); return true }
       previewImage(String(url.searchParams.get('u') || '')).then(
         (v) => send(res, 200, v.buf, { 'Content-Type': v.type, 'Cache-Control': 'public, max-age=86400' }),
         (e) => send(res, e.status || 400, { error: e.message }),
