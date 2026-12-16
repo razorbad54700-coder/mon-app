@@ -18,7 +18,7 @@ const CLIP_DIR = dir('clips')
 const SOUND_DIR = dir('sons')
 
 // ---------- Configuration ----------
-const VERSION = '0.18.1'
+const VERSION = '0.18.2'
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json')
 let config
 try {
@@ -1219,7 +1219,8 @@ google.accounts.id.renderButton(document.getElementById('g'),{theme:'filled_blue
 const isLoopback = (a) => a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1'
 function clientIp(req) {
   const a = req.socket.remoteAddress
-  if (isLoopback(a)) {
+  // config.trustProxy = true : hébergeur qui place un relais devant le serveur (alwaysdata, etc.)
+  if (isLoopback(a) || config.trustProxy === true) {
     const h = req.headers['cf-connecting-ip'] || String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
     if (h) return h
   }
@@ -3513,10 +3514,12 @@ server.on('upgrade', (req, socket) => {
   })
 })
 
-server.listen(PORT, () => {
+// Hébergeurs (alwaysdata…) : l'adresse d'écoute est donnée par la variable IP
+const LISTEN_HOST = process.env.IP || process.env.HOST || undefined
+server.listen(PORT, LISTEN_HOST, () => {
   console.log('==============================================')
   console.log('  MonApp — serveur démarré')
-  console.log(`  Port            : ${PORT}`)
+  console.log(`  Port            : ${PORT}${LISTEN_HOST ? ' (adresse ' + LISTEN_HOST + ')' : ''}`)
   console.log(`  Données         : ${DATA_DIR}`)
   console.log(`  Version         : ${VERSION}`)
   console.log(`  Code d'inscription : ${config.codeInscription || '(aucun)'}`)
