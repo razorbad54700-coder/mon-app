@@ -32,6 +32,8 @@ jobs:
           else
             echo "Secret GOOGLE_SERVICES_JSON trouvé : notifications téléphone activées."
           fi
+      - name: Garder l'appel actif en arrière-plan (service Android)
+        run: npm install @capawesome-team/capacitor-android-foreground-service@7.0.0
       - name: Créer le projet Android
         run: |
           npx cap add android
@@ -49,6 +51,28 @@ jobs:
           f=android/app/src/main/AndroidManifest.xml
           sed -i 's#<application#<uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <application#' "$f"
           grep -n "RECORD_AUDIO" "$f"
+      - name: Service d'appel en arrière-plan (permissions, service, icône)
+        run: |
+          f=android/app/src/main/AndroidManifest.xml
+          python3 - "$f" <<'PY'
+          import sys
+          p = sys.argv[1]
+          s = open(p, encoding='utf-8').read()
+          perms = ''.join('    <uses-permission android:name="android.permission.%s" />\n' % n for n in ['FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_MICROPHONE', 'WAKE_LOCK'])
+          comp = ('        <receiver android:name="io.capawesome.capacitorjs.plugins.foregroundservice.NotificationActionBroadcastReceiver" />\n'
+                  '        <service android:name="io.capawesome.capacitorjs.plugins.foregroundservice.AndroidForegroundService" android:foregroundServiceType="microphone" />\n')
+          assert '<application' in s and '</application>' in s
+          s = s.replace('<application', perms + '    <application', 1)
+          s = s.replace('</application>', comp + '    </application>', 1)
+          open(p, 'w', encoding='utf-8').write(s)
+          PY
+          mkdir -p android/app/src/main/res/drawable
+          cat > android/app/src/main/res/drawable/ic_call_notif.xml <<'XML'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+            <path android:fillColor="#FFFFFFFF" android:pathData="M6.62,10.79c1.44,2.83 3.76,5.14 6.59,6.59l2.2,-2.2c0.27,-0.27 0.67,-0.36 1.02,-0.24 1.12,0.37 2.33,0.57 3.57,0.57 0.55,0 1,0.45 1,1V20c0,0.55 -0.45,1 -1,1 -9.39,0 -17,-7.61 -17,-17 0,-0.55 0.45,-1 1,-1h3.5c0.55,0 1,0.45 1,1 0,1.25 0.2,2.45 0.57,3.57 0.11,0.35 0.03,0.74 -0.25,1.02l-2.2,2.2z"/>
+          </vector>
+          XML
+          grep -n "foregroundservice" "$f"
       - name: Compiler l'APK
         working-directory: android
         run: |
