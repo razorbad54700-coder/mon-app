@@ -1,0 +1,17 @@
+/* v0.19 (en cours) : bases du nouveau design — notifications, états vides, chargement, confirmations */
+.toasts { position: fixed; bottom: 18px; right: 18px; z-index: 1300; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; max-width: calc(100vw - 24px); pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--panel2, #11151f); border: 1px solid var(--stroke, #2a3144); border-left-width: 4px; border-radius: 12px; color: var(--text, #e8ecf5); box-shadow: 0 8px 28px rgba(0,0,0,.45); text-align: left; font-size: 14px; max-width: 380px; animation: toastIn .22s var(--ease, ease-out); }
+.toast.ok { border-left-color: #23a55a; }
+.toast.error { border-left-color: #e5484d; }
+.toast.info { border-left-color: var(--accent, #5b8cff); }
+.toast-ic { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 13px; background: rgba(255,255,255,.08); flex: none; }
+@keyframes toastIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.empty { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 28px 16px; }
+.empty-ic { font-size: 34px; opacity: .9; }
+.skeleton { display: flex; flex-direction: column; gap: 8px; padding: 8px 0; }
+.sk { display: block; border-radius: 8px; background: linear-gradient(90deg, rgba(255,255,255,.05), rgba(255,255,255,.11), rgba(255,255,255,.05)); background-size: 200% 100%; animation: skShine 1.3s linear infinite; }
+@keyframes skShine { to { background-position: -200% 0; } }
+.inline-spin { display: inline-flex; align-items: center; gap: 8px; }
+.confirm-text { margin: 4px 0 16px; line-height: 1.45; }
+button.danger.solid { background: #e5484d; color: #fff; border-color: transparent; }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } .sk { animation: none; } }

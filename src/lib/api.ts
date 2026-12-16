@@ -475,6 +475,12 @@ export const getIce = async () => (await call<{ iceServers: RTCIceServer[] }>('G
 export const joinVoiceChannel = async (channelId: string) =>
   (await call<{ participants: VoiceParticipant[] }>('POST', `/voice/${channelId}/join`)).participants
 export const leaveVoiceChannel = () => call('POST', '/voice/leave')
+// Appels privés (conversation privée)
+export type DmCallInfo = { dmId: string; status: 'ringing' | 'active'; incoming: boolean; from: User | null; at: number; since: number | null }
+export const dmCallStart = async (dmId: string) => (await call<{ participants: VoiceParticipant[] }>('POST', `/dms/${dmId}/call`)).participants
+export const dmCallAccept = async (dmId: string) => (await call<{ participants: VoiceParticipant[] }>('POST', `/dms/${dmId}/call/accept`)).participants
+export const dmCallDecline = (dmId: string) => call('POST', `/dms/${dmId}/call/decline`)
+export const dmCalls = async () => (await call<{ calls: DmCallInfo[] }>('GET', '/dms/calls')).calls.map((c) => ({ ...c, from: c.from ? fixUser(c.from) : null }))
 export const setVoiceState = (state: Partial<Omit<VoiceParticipant, 'userId'>>) => call('POST', '/voice/state', state)
 export const sendSignal = (to: string, data: unknown) => call('POST', '/voice/signal', { to, data })
 

@@ -83,3 +83,20 @@ export function playUi(name: UiSound) {
   if (p.uiSounds === false) return
   tones(UI[name], Math.max(0.05, p.outputVolume / 100) * 0.8)
 }
+
+// Sonnerie d'appel privé : boucle tant qu'on ne l'arrête pas (entrante = mélodie, sortante = bip espacé)
+let ringTimer: ReturnType<typeof setInterval> | null = null
+export function startRing(kind: 'in' | 'out') {
+  stopRing()
+  const once = () => {
+    const vol = Math.max(0.05, getPrefs().outputVolume / 100) * 0.7
+    if (kind === 'in') tones([{ f: 659, t: 0, d: 0.16 }, { f: 880, t: 0.18, d: 0.16 }, { f: 659, t: 0.5, d: 0.16 }, { f: 880, t: 0.68, d: 0.22 }], vol)
+    else tones([{ f: 440, t: 0, d: 0.4, g: 0.25 }, { f: 480, t: 0, d: 0.4, g: 0.25 }], vol)
+  }
+  once()
+  ringTimer = setInterval(once, kind === 'in' ? 2200 : 3000)
+}
+export function stopRing() {
+  if (ringTimer) clearInterval(ringTimer)
+  ringTimer = null
+}

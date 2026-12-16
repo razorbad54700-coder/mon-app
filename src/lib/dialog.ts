@@ -19,3 +19,20 @@ export function closeDialog(v: string | null) {
   subs.forEach((f) => f())
   c?.resolve(v)
 }
+
+// Confirmation stylée (remplace confirm() du navigateur, moche et bloquant)
+export type ConfirmReq = { text: string; ok: string; danger: boolean; resolve: (v: boolean) => void }
+let curConfirm: ConfirmReq | null = null
+export const getConfirm = () => curConfirm
+export function askConfirm(text: string, opts: { ok?: string; danger?: boolean } = {}): Promise<boolean> {
+  return new Promise((resolve) => {
+    curConfirm = { text, ok: opts.ok ?? 'Confirmer', danger: opts.danger ?? true, resolve }
+    subs.forEach((f) => f())
+  })
+}
+export function answerConfirm(v: boolean) {
+  const c = curConfirm
+  curConfirm = null
+  subs.forEach((f) => f())
+  c?.resolve(v)
+}

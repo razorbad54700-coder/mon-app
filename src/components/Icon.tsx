@@ -12,6 +12,7 @@ const P: Record<string, string> = {
   plus: 'M12 5v14M5 12h14',
   chevron: 'm6 9 6 6 6-6',
   chevronr: 'm9 6 6 6-6 6',
+  phone: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z',
   phoneoff: 'M3 3l18 18M5 15c4-5 10-5 14 0l-2 2-3-1v-2c-2-.7-4-.7-6 0v2l-3 1Z',
   camera: 'M3 7h4l2-3h6l2 3h4v13H3Zm9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z',
   screen: 'M3 4h18v12H3Zm5 16h8m-4-4v4',

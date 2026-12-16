@@ -7,6 +7,7 @@ import { createNoiseGate, type Gate } from './noiseGate'
 import { subscribe } from './events'
 import { SCREEN_PRESETS, getPrefs, setPrefs } from './prefs'
 import { playBuiltin, playUi, playUrl } from './sounds'
+import { setCallActive, setCallHandlers } from './background'
 
 export type VoiceState = {
   channelId: string | null
@@ -345,6 +346,8 @@ async function sampleRtcLoss() {
 }
 
 function cleanup() {
+  void setCallActive(false)
+  setCallHandlers(null)
   if (pingTimer) clearInterval(pingTimer)
   pingTimer = null
   stopProbe?.()
@@ -400,6 +403,7 @@ function onParticipants(list: api.VoiceParticipant[]) {
 subscribe((type, data) => {
   if (type === 'signal') void handleSignal(data.from, data.data)
   else if (type === 'voice' && data.channelId === state.channelId) onParticipants(data.participants)
+  else if (type === 'dm_call_end' && data.dmId === state.channelId) void leaveVoice() // l'autre a raccroché / refusé : on coupe aussi chez nous
   else if (type === 'sound' && data.channelId === state.channelId && !state.deafened) {
     if (data.url) playUrl(api.absUrl(data.url) as string)
     else playBuiltin(data.soundId)
@@ -407,7 +411,7 @@ subscribe((type, data) => {
 })
 
 // ----- Actions -----
-export async function joinVoice(channelId: string, userId: string) {
+export async function joinVoice(channelId: string, userId: string, joiner: (id: string) => Promise<api.VoiceParticipant[]> = api.joinVoiceChannel) {
   if (state.channelId === channelId || state.connecting) return
   if (state.channelId) await leaveVoice()
   set({ connecting: true, error: null })
@@ -445,7 +449,7 @@ export async function joinVoice(channelId: string, userId: string) {
     /* on garde les serveurs par défaut */
   }
   try {
-    const participants = await api.joinVoiceChannel(channelId)
+    const participants = await joiner(channelId)
     joinedAt = Date.now()
     mutedBeforeDeafen = false
     remote.clear()
@@ -455,6 +459,8 @@ export async function joinVoice(channelId: string, userId: string) {
       muted: false, deafened: false, camera: false, screen: false, localScreen: null, screens: {}, recording: false, streams: {}, speaking: [], error: micError,
     })
     installKeys()
+    void setCallActive(true, { withMic: local.getAudioTracks().length > 0 })
+    setCallHandlers({ hangup: () => { void leaveVoice() }, mic: toggleMute })
     pttHeld = false
     applyMute()
     if (local.getAudioTracks().length) monitor(userId, local)

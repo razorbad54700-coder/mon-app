@@ -34,3 +34,34 @@
 
 /* Mode léger : moins d'animations et pas de flou, pour garder la fluidité en jeu */
 html[data-gamelight="true"] *, html[data-gamelight="true"] *::before, html[data-gamelight="true"] *::after { animation: none !important; transition: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; text-shadow: none !important; }
+
+/* ===== v0.18.1 : appels privés ===== */
+.dmcall-in { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 1200; display: flex; align-items: center; gap: 14px; padding: 12px 16px; background: var(--panel2, #11151f); border: 1px solid var(--accent, #5b8cff); border-radius: 18px; box-shadow: 0 12px 40px rgba(0,0,0,.55); width: min(440px, calc(100vw - 24px)); }
+.dmcall-pulse { border-radius: 50%; animation: dmRing 1.3s ease-in-out infinite; flex: none; }
+@keyframes dmRing { 0% { box-shadow: 0 0 0 0 rgba(35,165,90,.7); } 70% { box-shadow: 0 0 0 16px rgba(35,165,90,0); } 100% { box-shadow: 0 0 0 0 rgba(35,165,90,0); } }
+.dmcall-txt { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.dmcall-txt b { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dmcall-txt span { color: var(--muted); font-size: 13px; }
+.dmcall-btns { display: flex; gap: 10px; flex: none; }
+.dmcall-btns button { width: 46px; height: 46px; border-radius: 50%; padding: 0; display: grid; place-items: center; border: 0; color: #fff; }
+.dmcall-ok { background: #23a55a; }
+.dmcall-no { background: #e5484d; }
+.dmcall-panel { flex: none; background: linear-gradient(180deg, #0b0f19, #070a12); border-bottom: 1px solid var(--line, #232a3b); padding: 16px 12px 12px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.dmcall-people { display: flex; gap: 28px; justify-content: center; flex-wrap: wrap; }
+.dmcall-who { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 130px; font-size: 13px; }
+.dmcall-who .avatar, .dmcall-who img { border-radius: 50%; }
+.dmcall-who.speaking .avatar, .dmcall-who.speaking > :first-child { box-shadow: 0 0 0 3px var(--ok, #23a55a); border-radius: 50%; }
+.dmcall-who.ringing > :first-child { animation: dmRing 1.4s ease-in-out infinite; border-radius: 50%; }
+.dmcall-flag { position: absolute; top: 0; right: 10px; background: #e5484d; color: #fff; border-radius: 50%; width: 22px; height: 22px; display: grid; place-items: center; }
+.dmcall-state { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 7px; }
+.dmcall-dot { width: 8px; height: 8px; border-radius: 50%; background: #d4a017; animation: dmBlink 1s infinite; }
+.dmcall-dot.on { background: #23a55a; animation: none; }
+@keyframes dmBlink { 50% { opacity: .3; } }
+.dmcall-err { color: #ff8b8b; }
+.dmcall-vids { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; width: min(900px, 100%); }
+.dmcall-vid { width: 100%; max-height: 42vh; background: #000; border-radius: 12px; object-fit: contain; }
+.dmcall-vid.mirror { transform: scaleX(-1); }
+.dmcall-ctl { display: flex; gap: 10px; align-items: center; }
+.dmcall-ctl .iconbtn { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; }
+.dmcall-hang { width: 54px; height: 46px; border-radius: 23px; background: #e5484d; color: #fff; border: 0; display: grid; place-items: center; padding: 0; }
+@media (prefers-reduced-motion: reduce) { .dmcall-pulse, .dmcall-who.ringing > :first-child, .dmcall-dot { animation: none; } }

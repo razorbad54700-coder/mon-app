@@ -27,6 +27,8 @@ import SignalBars from '../components/SignalBars'
 import QuickSwitcher from '../components/QuickSwitcher'
 import { McWidget, Welcome } from '../components/Social'
 import { copyText } from '../lib/clipboard'
+import { IncomingCall, DmCallPanel } from '../components/DmCall'
+import { checkPendingCalls, initDmCall, startDmCall, syncWithVoice, useDmCall } from '../lib/dmcall'
 import { addAccount, listAccounts, switchTo } from '../lib/accounts'
 
 type View = 'channels' | 'main' | 'members'
@@ -142,6 +144,22 @@ export default function Home() {
     if (!getPrefs().notify || typeof Notification === 'undefined' || Notification.permission !== 'granted') return
     try { new Notification(title, { body, silent: true }) } catch { /* ignoré */ }
   }
+  // ----- Appels privés -----
+  const dmCall = useDmCall()
+  useEffect(() => { if (profile) { initDmCall(profile.id); void checkPendingCalls() } }, [profile?.id])
+  useEffect(() => { syncWithVoice(v.channelId) }, [v.channelId])
+  useEffect(() => {
+    if (dmCall.incoming && document.hidden) notify(`📞 ${dmCall.incoming.from.username} t'appelle`, 'Appel privé sur MonApp')
+  }, [dmCall.incoming?.dmId])
+  useEffect(() => {
+    const e = dmCall.ended
+    if (!e) return
+    const who = dms.find((d) => d.id === e.dmId)?.peer.username ?? 'Ton ami'
+    const text = e.reason === 'declined' ? (e.byMe ? null : `${who} a refusé l'appel.`) : e.reason === 'missed' ? `Pas de réponse de ${who}.` : e.reason === 'cancelled' ? (e.byMe ? null : `Appel manqué de ${who}.`) : e.byMe ? null : `${who} a raccroché.`
+    if (text) { setToast(text); setTimeout(() => setToast(null), 5000) }
+  }, [dmCall.ended?.k])
+  useEffect(() => { if (dmCall.error) { setToast(dmCall.error); setTimeout(() => setToast(null), 6000) } }, [dmCall.error])
+  const screenToggle = () => (v.screen ? stopScreen() : desktop() ? setPickerOpen(true) : void startScreen())
   async function openDmWith(userId: string) {
     try {
       const d = await api.openDm(userId)
@@ -345,6 +363,7 @@ export default function Home() {
   const totalUnread = Object.values(unread).reduce((a, b) => a + b, 0)
 
   const q = (id: string) => servers.flatMap((x) => x.channels).find((c) => c.id === id)
+  const callDm = v.channelId ? dms.find((d) => d.id === v.channelId) ?? null : null
   const callChan = v.channelId ? q(v.channelId) : null
   const callServer = v.channelId ? servers.find((x) => x.channels.some((c) => c.id === v.channelId)) : null
   const groups: { name: string; list: api.Channel[] }[] = []
@@ -523,16 +542,16 @@ export default function Home() {
             )}
             <div className="call-top">
               <div style={{ minWidth: 0, flex: 1 }}>
-                <div className="state"><SignalBars ping={v.ping} loss={v.loss} size={14} /> Voix connectée</div>
-                <button className="sub ellipsis call-link" onClick={() => { if (callServer) { setSelId(callServer.id); setChanId(v.channelId); setView('main') } }} title="Revenir au salon vocal">{callChan?.name ?? '…'}{callServer ? ` / ${callServer.name}` : ''}</button>
+                <div className="state"><SignalBars ping={v.ping} loss={v.loss} size={14} /> {callDm ? 'Appel privé' : 'Voix connectée'}</div>
+                <button className="sub ellipsis call-link" onClick={() => { if (callDm) { setSelId('__home'); setDmId(callDm.id); setView('main') } else if (callServer) { setSelId(callServer.id); setChanId(v.channelId); setView('main') } }} title={callDm ? "Revenir à l'appel" : 'Revenir au salon vocal'}>{callDm ? api.displayName(callDm.peer) : <>{callChan?.name ?? '…'}{callServer ? ` / ${callServer.name}` : ''}</>}</button>
               </div>
               <button className="iconbtn" title="Quitter le vocal" onClick={() => void leaveVoice()}><Icon name="phoneoff" size={18} /></button>
             </div>
             <div className="call-btns">
               <button title={v.camera ? 'Éteindre la caméra' : 'Allumer la caméra'} className={v.camera ? 'on' : ''} onClick={() => void toggleCamera()}><Icon name="camera" size={18} /></button>
               <button title={v.screen ? 'Arrêter le partage' : 'Partager ton écran'} className={v.screen ? 'on green' : ''} disabled={!canShareScreen() && !desktop()} onClick={() => (v.screen ? stopScreen() : desktop() ? setPickerOpen(true) : void startScreen())}><Icon name="screen" size={18} /></button>
-              <button title="Soundboard et clips" onClick={() => { if (callServer) { setSelId(callServer.id); setChanId(v.channelId); setView('main') } }}><Icon name="volume" size={18} /></button>
-              <button title="Inviter dans le salon" onClick={() => v.channelId && setInviteFor(v.channelId)}><Icon name="userplus" size={18} /></button>
+              {!callDm && <button title="Soundboard et clips" onClick={() => { if (callServer) { setSelId(callServer.id); setChanId(v.channelId); setView('main') } }}><Icon name="volume" size={18} /></button>}
+              {!callDm && <button title="Inviter dans le salon" onClick={() => v.channelId && setInviteFor(v.channelId)}><Icon name="userplus" size={18} /></button>}
             </div>
           </div>
         )}
@@ -576,13 +595,17 @@ export default function Home() {
       {/* Zone principale */}
       <main className="chat">
         <DesktopBridge members={members} />
+        <IncomingCall onOpen={(id) => { setSelId('__home'); setDmId(id); setView('main'); void refreshDms() }} />
         {arrival && <FounderArrival key={arrival.k} server={arrival.server} who={arrival.who} welcome={arrival.welcome} onDone={() => setArrival(null)} />}
         {toast && <div className="toast" onClick={() => setToast(null)}>{toast}</div>}
         <UpdateBar upd={upd} top={toast ? 44 : 0} />
         {error && <div className="banner">{error}</div>}
         {homeMode ? (
           activeDm ? (
-            <ChatView key={activeDm.id} server={dmServer} channel={{ id: activeDm.id, name: activeDm.peer.username, type: 'text', topic: '', slowmode: 0, readonly: false }} me={profile} members={dmMembers} dm={activeDm.peer} onChanged={() => void refreshDms()} />
+            <>
+              <DmCallPanel dm={activeDm} me={profile} onScreen={screenToggle} />
+              <ChatView key={activeDm.id} server={dmServer} channel={{ id: activeDm.id, name: activeDm.peer.username, type: 'text', topic: '', slowmode: 0, readonly: false }} me={profile} members={dmMembers} dm={activeDm.peer} onChanged={() => void refreshDms()} onCall={v.channelId === activeDm.id || dmCall.ringing ? undefined : () => void startDmCall(activeDm.id)} />
+            </>
           ) : (
             <FriendsPage onOpenDm={(id) => void openDmWith(id)} />
           )

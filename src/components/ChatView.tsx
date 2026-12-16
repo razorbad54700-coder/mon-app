@@ -40,6 +40,7 @@ export default function ChatView({
   onJump,
   compact,
   onAction,
+  onCall,
 }: {
   server: api.ServerInfo
   channel: api.Channel
@@ -50,6 +51,7 @@ export default function ChatView({
   onJump?: (channelId: string) => void
   compact?: boolean // discussion d'un salon vocal (en-tête réduit, pas d'écran d'accueil)
   onAction?: (a: 'invite' | 'icon' | 'voice' | 'boost') => void
+  onCall?: () => void // appel privé (conversations privées)
 }) {
   const [messages, setMessages] = useState<api.Message[]>([])
   const [hasMore, setHasMore] = useState(false)
@@ -285,6 +287,7 @@ export default function ChatView({
       <div className="chat-head">
         {compact ? <><Icon name="message" size={20} /><span>Discussion · {channel.name}</span></> : dm ? <><Avatar url={dm.avatar_url} name={dm.username} size={24} status={dm.status} /><span>{api.displayName(dm)}</span></> : <><Icon name={channel.readonly ? 'megaphone' : 'hash'} size={22} /><span>{channel.name}</span>{channel.topic && <span className="muted">| {channel.topic}</span>}{channel.slowmode > 0 && <span className="muted">· mode lent {channel.slowmode}s</span>}{channel.nsfw && <span className="pill">18+</span>}</>}
         <span style={{ flex: 1 }} />
+        {dm && onCall && <button className="iconbtn" title={`Appeler ${dm.username}`} onClick={onCall}><Icon name="phone" size={20} /></button>}
         {!dm && !compact && perms.manage_messages && <button className="iconbtn" title="Supprimer les derniers messages du salon" onClick={() => void (async () => { const n = await askText('Combien de messages supprimer ? (1 à 100)', '10'); if (n && confirm(`Supprimer les ${n} derniers messages de ce salon ?`)) void run(async () => { const r = await api.purgeChannel(channelId, Number(n)); setError(`${r.deleted} message(s) supprimé(s)`); await load() }) })()}><Icon name="trash" size={20} /></button>}
         {!dm && !compact && <button className={'iconbtn' + (panel === 'pins' ? ' sel' : '')} title="Messages épinglés" onClick={() => void openPins()}><Icon name="pin" size={20} /></button>}
         {!dm && !compact && <button className={'iconbtn' + (panel === 'search' ? ' sel' : '')} title="Rechercher dans le serveur" onClick={() => setPanel(panel === 'search' ? null : 'search')}><Icon name="search" size={20} /></button>}
