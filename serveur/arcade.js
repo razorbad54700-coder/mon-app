@@ -840,10 +840,23 @@ module.exports = function init(X) {
     }
     save()
   }
+  // Une « salle » est un salon de serveur OU une conversation privée (appel privé : on joue à deux pendant l'appel)
+  function findRoom(user, cid) {
+    const d = db.dms && db.dms[cid]
+    if (d) {
+      if (!d.users.includes(user.id)) throw new HttpError(404, 'Conversation introuvable.')
+      return { dm: true, id: cid, users: d.users }
+    }
+    return X.findChannelServer(user, cid)
+  }
   function notify(s, closed) {
     if (!closed) countResult(s)
     const srv = X.serverOfChannel(s.cid)
-    if (!srv) return
+    if (!srv) {
+      const d = db.dms && db.dms[s.cid]
+      if (d) for (const c of clients) if (d.users.includes(c.userId)) push(c, 'arcade', { channelId: s.cid, session: closed ? null : viewFor(s, c.userId) })
+      return
+    }
     const ch = srv.channels.find((c) => c.id === s.cid)
     for (const c of clients) {
       if (!srv.members[c.userId] || !X.canSee(srv, c.userId, ch)) continue
@@ -852,7 +865,11 @@ module.exports = function init(X) {
   }
   function fx(s, data) {
     const srv = X.serverOfChannel(s.cid)
-    if (!srv) return
+    if (!srv) {
+      const d = db.dms && db.dms[s.cid]
+      if (d) for (const c of clients) if (d.users.includes(c.userId) && s.players.some((p) => p.id === c.userId)) push(c, 'arcade_fx', { channelId: s.cid, sid: s.id, ...data })
+      return
+    }
     for (const c of clients) if (srv.members[c.userId] && s.players.some((p) => p.id === c.userId)) push(c, 'arcade_fx', { channelId: s.cid, sid: s.id, ...data })
   }
   const E = { fx }
@@ -869,7 +886,7 @@ module.exports = function init(X) {
   function catalogEntry(id) { return CATALOG.find((g) => g.id === id) }
 
   function create(cid, user, game, variant, opts) {
-    const srv = X.findChannelServer(user, cid)
+    const srv = findRoom(user, cid)
     const eng = ENGINES[game === 'solo' ? 'solo' : game]
     let name, engine = game
     if (game.startsWith('solo:')) { engine = 'solo'; variant = game.slice(5); if (!SOLO[variant]) throw bad('Jeu inconnu.'); name = SOLO[variant][0] }
@@ -896,7 +913,7 @@ module.exports = function init(X) {
   function sessionOf(user, sid) {
     const s = byId.get(sid)
     if (!s) throw new HttpError(404, 'Partie introuvable.')
-    X.findChannelServer(user, s.cid)
+    findRoom(user, s.cid)
     return s
   }
 
@@ -973,7 +990,7 @@ module.exports = function init(X) {
       return true
     }
     if ((m = /^\/api\/channels\/([\w-]+)\/arcade$/.exec(p))) {
-      X.findChannelServer(user, m[1])
+      findRoom(user, m[1])
       if (method === 'GET') { const s = sessions.get(m[1]); send(res, 200, { session: s ? viewFor(s, user.id) : null }); return true }
       if (method === 'POST') {
         const b = await readBody(req)
@@ -1020,8 +1037,8 @@ module.exports = function init(X) {
         start(s)
       } else if (act === 'close') {
         if (s.host !== user.id && s.phase !== 'over' && Date.now() - s.created < 30 * 60e3) {
-          const srv = X.findChannelServer(user, s.cid)
-          if (!X.has || !X.has(srv, user.id, 'manage_channels')) throw bad('Seul le lanceur peut fermer cette partie.')
+          const srv = findRoom(user, s.cid)
+          if (!srv.dm && (!X.has || !X.has(srv, user.id, 'manage_channels'))) throw bad('Seul le lanceur peut fermer cette partie.')
         }
         sessions.delete(s.cid); byId.delete(s.id)
         notify(s, true)

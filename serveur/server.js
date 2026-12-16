@@ -18,7 +18,7 @@ const CLIP_DIR = dir('clips')
 const SOUND_DIR = dir('sons')
 
 // ---------- Configuration ----------
-const VERSION = '0.18.0'
+const VERSION = '0.18.1'
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json')
 let config
 try {
@@ -904,16 +904,72 @@ const serverOfChannel = (cid) => Object.values(db.servers).find((x) => x.channel
 function announceVoice(cid) {
   const s = serverOfChannel(cid)
   if (s) broadcast(s, 'voice', { channelId: cid, participants: voiceView(cid) })
+  else if (db.dms[cid]) toUsers(db.dms[cid].users, 'voice', { channelId: cid, participants: voiceView(cid) })
 }
+// Diffuse un événement aux personnes de la salle vocale (serveur ou appel privé)
+function roomBroadcast(cid, event, data) {
+  const s = serverOfChannel(cid)
+  if (s) broadcast(s, event, data)
+  else if (db.dms[cid]) toUsers(db.dms[cid].users, event, data)
+}
+const toUsers = (ids, event, data) => { for (const c of clients) if (ids.includes(c.userId)) push(c, event, data) }
 function leaveVoice(userId) {
   for (const cid of Object.keys(voice)) {
     if (voice[cid].delete(userId)) {
       if (!voice[cid].size) { delete voice[cid]; delete voiceStart[cid]; const sv = serverOfChannel(cid); const ch = sv && sv.channels.find((c) => c.id === cid); if (ch) ch.status = '' }
       announceVoice(cid)
+      if (dmCalls[cid]) endDmCall(cid, dmCalls[cid].status === 'ringing' ? 'cancelled' : 'ended', userId)
     }
   }
 }
 const soundTimes = new Map()
+
+// ---------- Appels privés (entre deux personnes d'une conversation privée) ----------
+// La salle vocale d'un appel privé porte l'identifiant de la conversation (dm...).
+const dmCalls = {} // idConversation -> { caller, callee, at, startedAt, status: 'ringing' | 'active', timer }
+const DM_RING_MS = Math.min(120e3, Math.max(1500, Number(config.sonnerieMs) || 45e3))
+function dmCallNote(dmId, text, author) {
+  const d = db.dms[dmId]
+  if (!d) return
+  const list = (msgs[dmId] = msgs[dmId] || [])
+  const msg = { id: uid(), channelId: dmId, author, content: text, image: null, clip: null, gif: null, system: true, created: Date.now(), reactions: {}, reply: null, mentions: [] }
+  list.push(msg)
+  while (list.length > MAX_PER_CHANNEL) removeMessageFiles(list.shift())
+  saveMsgs()
+  for (const c of clients) {
+    if (!d.users.includes(c.userId)) continue
+    push(c, 'message', msgView(msg, { id: null, members: {}, roles: [], owner: null }))
+  }
+}
+function endDmCall(dmId, reason, by) {
+  const c = dmCalls[dmId]
+  if (!c) return
+  clearTimeout(c.timer)
+  delete dmCalls[dmId]
+  if (voice[dmId]) { voice[dmId].clear(); delete voice[dmId] }
+  delete voiceStart[dmId]
+  const d = db.dms[dmId]
+  if (d) toUsers(d.users, 'dm_call_end', { dmId, reason, by: by || null })
+  if (!d) return
+  const mins = c.startedAt ? Math.max(1, Math.round((Date.now() - c.startedAt) / 60000)) : 0
+  if (reason === 'missed') {
+    dmCallNote(dmId, '📞 Appel manqué', c.caller)
+    PUSH.fire(c.callee, { title: 'Appel manqué', body: `${db.users[c.caller]?.username || 'Quelqu\'un'} a essayé de t'appeler.`, channelId: dmId, kind: 'dm' })
+  } else if (reason === 'declined') dmCallNote(dmId, '📞 Appel refusé', c.caller)
+  else if (reason === 'cancelled') dmCallNote(dmId, '📞 Appel annulé', c.caller)
+  else if (c.startedAt) dmCallNote(dmId, `📞 Appel terminé · ${mins} min`, c.caller)
+}
+function joinDmVoice(dmId, u) {
+  if (voiceChannelOf(u.id) !== dmId) {
+    leaveVoice(u.id)
+    voice[dmId] = voice[dmId] || new Map()
+    voiceStart[dmId] ??= Date.now()
+    voice[dmId].set(u.id, { muted: false, deafened: false, camera: false, screen: false, screenStreamId: null, recording: false })
+    announceVoice(dmId)
+  }
+  return voiceView(dmId)
+}
+const dmCallRate = new Map()
 
 // ---------- Économie : pièces, quêtes, badges, boutique ----------
 const today = () => new Date().toLocaleDateString('sv')
@@ -1882,6 +1938,7 @@ async function route(req, res) {
     const target = String(b.userId || '')
     if (!voice[cid].has(target) || target === user.id) throw new HttpError(404, 'Personne introuvable dans ce salon.')
     const sv = serverOfChannel(cid)
+    if (!sv) throw bad("Les signalements de stream ne concernent que les salons de serveur.")
     const rep = { id: uid(), by: user.id, target, serverId: sv.id, serverName: sv.name, channelId: cid, reason: freeText(b.reason, 300, 'Raison') || 'Problème de stream', at: Date.now() }
     db.streamReports.push(rep)
     if (db.streamReports.length > 200) db.streamReports.shift()
@@ -2899,13 +2956,16 @@ async function route(req, res) {
     const st = voice[cid].get(user.id)
     for (const k of ['muted', 'deafened', 'camera', 'screen', 'recording']) if (typeof b[k] === 'boolean') st[k] = b[k]
     if (b.screenStreamId === null || (typeof b.screenStreamId === 'string' && b.screenStreamId.length <= 80)) st.screenStreamId = b.screenStreamId
-    if (!has(s, user.id, 'speak')) st.muted = true
-    if (!has(s, user.id, 'video')) st.camera = false
-    if (!has(s, user.id, 'screen_share')) {
-      st.screen = false
-      st.screenStreamId = null
+    if (!s) st.recording = false // appel privé : pas de permissions de serveur, ni d'enregistrement de clips
+    else {
+      if (!has(s, user.id, 'speak')) st.muted = true
+      if (!has(s, user.id, 'video')) st.camera = false
+      if (!has(s, user.id, 'screen_share')) {
+        st.screen = false
+        st.screenStreamId = null
+      }
+      if (!has(s, user.id, 'create_clips')) st.recording = false
     }
-    if (!has(s, user.id, 'create_clips')) st.recording = false
     if (!st.screen) st.screenStreamId = null
     announceVoice(cid)
     return send(res, 200, { ok: true })
@@ -2924,6 +2984,7 @@ async function route(req, res) {
     const cid = voiceChannelOf(user.id)
     if (!cid) throw bad("Tu n'es pas dans un salon vocal.")
     const s = serverOfChannel(cid)
+    if (!s) throw bad("Le soundboard n'existe pas en appel privé.")
     need(s, user, 'use_soundboard')
     if (voice[cid].get(user.id).deafened) throw bad('Tu es en sourdine.')
     const b = await readBody(req)
@@ -3159,6 +3220,51 @@ async function route(req, res) {
     }
     return send(res, 200, { dm: dmView(d) })
   }
+  if ((m = /^\/api\/dms\/([\w-]+)\/call(?:\/(accept|decline))?$/.exec(p)) && method === 'POST') {
+    const d = dmOf(m[1])
+    const oid = d.users.find((x) => x !== user.id)
+    const o = db.users[oid]
+    const act = m[2]
+    const call = dmCalls[d.id]
+    if (act === 'decline') {
+      if (!call || call.callee !== user.id || call.status !== 'ringing') throw new HttpError(404, "Aucun appel à refuser.")
+      endDmCall(d.id, 'declined', user.id)
+      return send(res, 200, { ok: true })
+    }
+    const goActive = () => {
+      clearTimeout(call.timer)
+      call.status = 'active'
+      if (!call.startedAt) call.startedAt = Date.now()
+      toUsers(d.users, 'dm_call_state', { dmId: d.id, status: 'active', since: call.startedAt })
+    }
+    if (act === 'accept' || (call && call.callee === user.id)) {
+      if (!call || call.callee !== user.id) throw new HttpError(404, 'Cet appel est terminé.')
+      const participants = joinDmVoice(d.id, user)
+      if (dmCalls[d.id] !== call) throw new HttpError(404, 'Cet appel est terminé.')
+      goActive()
+      return send(res, 200, { participants })
+    }
+    if (call) return send(res, 200, { participants: joinDmVoice(d.id, user) }) // je rejoins mon propre appel (autre appareil, reconnexion)
+    if (!o || o.disabled) throw new HttpError(404, 'Personne introuvable.')
+    if (rel(user)[o.id] === 'blocked') throw bad('Tu as bloqué cette personne.')
+    if (rel(o)[user.id] === 'blocked') throw forbidden("Cette personne n'accepte pas tes appels.")
+    if (Date.now() - (dmCallRate.get(user.id) || 0) < 4000) throw new HttpError(429, 'Doucement : attends quelques secondes avant de rappeler.')
+    dmCallRate.set(user.id, Date.now())
+    const online = [...clients].some((c) => c.userId === o.id)
+    if (!online && !(PUSH.enabled() && (o.pushTokens || []).some((t) => t.on !== false))) throw bad(`${o.username} n'est pas connecté(e) en ce moment.`)
+    const participants = joinDmVoice(d.id, user)
+    const nc = { caller: user.id, callee: o.id, at: Date.now(), startedAt: 0, status: 'ringing', timer: null }
+    nc.timer = setTimeout(() => { if (dmCalls[d.id] === nc && nc.status === 'ringing') endDmCall(d.id, 'missed') }, DM_RING_MS)
+    nc.timer.unref?.()
+    dmCalls[d.id] = nc
+    toUsers([o.id], 'dm_call', { dmId: d.id, from: pub(user), at: nc.at, ringMs: DM_RING_MS })
+    PUSH.fire(o.id, { title: `📞 ${user.username} t'appelle`, body: 'Appel privé : ouvre MonApp pour répondre.', channelId: d.id, kind: 'dm' })
+    return send(res, 200, { participants })
+  }
+  if (p === '/api/dms/calls' && method === 'GET') {
+    const mine = Object.entries(dmCalls).filter(([, c]) => c.caller === user.id || c.callee === user.id).map(([dmId, c]) => ({ dmId, status: c.status, incoming: c.callee === user.id, from: c.callee === user.id ? pub(db.users[c.caller]) : null, at: c.at, since: c.startedAt || null }))
+    return send(res, 200, { calls: mine })
+  }
   if ((m = /^\/api\/dms\/([\w-]+)\/read$/.exec(p)) && method === 'POST') {
     const d = dmOf(m[1])
     ;(user.dmRead ??= {})[d.id] = Date.now()
@@ -3308,7 +3414,7 @@ EX = require('./extras.js')({
   extractMentions, checkCanPost, requireAccepted, serverView,
 })
 let SO = null
-SO = require('./social.js')({ voice, voiceChannelOf, serverOfChannel, db, msgs, config, send, readBody, bad, HttpError, save, saveMsgs, FOUNDER_ID, freeText, serverFor, need, has, forbidden, findChannelServer, channelOf, checkCanPost, requireAccepted, pushMessage, msgView, broadcast, notify })
+SO = require('./social.js')({ voice, voiceChannelOf, serverOfChannel, roomBroadcast, db, msgs, config, send, readBody, bad, HttpError, save, saveMsgs, FOUNDER_ID, freeText, serverFor, need, has, forbidden, findChannelServer, channelOf, checkCanPost, requireAccepted, pushMessage, msgView, broadcast, notify })
 let AR = null
 AR = require('./arcade.js')({ db, send, readBody, bad, HttpError, clients, push, save, serverOfChannel, canSee, findChannelServer, has, eco, earn, checkBadges })
 

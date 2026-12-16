@@ -59,6 +59,19 @@ Côté application, renseigner une fois dans src/lib/defaults.ts :
     export const DEFAULT_SIGNUP_CODE: string = 'CODE'
 puis reconstruire l'application. Les champs « Adresse » et « Code d'inscription » disparaissent. Ces valeurs sont lisibles dans l'application : toute personne qui la possède peut créer un compte. Si l'adresse change, l'application doit être reconstruite.
 
+HÉBERGEMENT GRATUIT SANS TON PC (version 0.18.1)
+------------------------------------------------
+Voir le fichier GUIDE-HEBERGEMENT.txt : le serveur tourne 24 h/24 sur une machine gratuite (Oracle Cloud « Always Free »)
+grâce au script installer-vps.sh, avec une adresse https fixe (Tailscale). Aucune fenêtre noire, rien sur ton PC.
+
+APPELS PRIVÉS ET ARRIÈRE-PLAN (version 0.18.1)
+----------------------------------------------
+- Appels privés : bouton téléphone dans une conversation privée ; ça sonne 45 s chez l'autre (option « sonnerieMs » dans config.json, 1500 à 120000).
+  Appel manqué / refusé / terminé : une ligne s'ajoute à la conversation. Notification téléphone si Firebase est configuré.
+- L'appel continue quand tu changes d'écran dans l'appli (par exemple pour jouer). La salle de jeux est aussi disponible pendant l'appel.
+- PC : fermer la fenêtre réduit MonApp près de l'horloge sans couper l'appel ; clic droit sur l'icône > Quitter pour l'arrêter.
+- Android : une notification « appel vocal en cours » garde le micro actif quand l'appli passe en arrière-plan.
+
 APPLICATION WEB
 ---------------
 1. Utiliser « MonApp-Web.zip » (fourni avec la version, ou fabriqué par GitHub : Actions > « Build Web » > Run workflow, puis Releases).

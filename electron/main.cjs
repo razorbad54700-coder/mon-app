@@ -1,10 +1,63 @@
-const { app, BrowserWindow, shell, session, desktopCapturer, ipcMain, globalShortcut, screen, net } = require('electron')
+const { app, BrowserWindow, shell, session, desktopCapturer, ipcMain, globalShortcut, screen, net, Tray, Menu, nativeImage, powerSaveBlocker } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const os = require('os')
 
 let mainWin = null
 let overlayWin = null
+let tray = null
+let quitting = false
+let trayTipShown = false
+let inCall = false
+let psbId = null
+
+// Petits réglages enregistrés dans le dossier de données de l'appli
+const settingsFile = () => path.join(app.getPath('userData'), 'reglages.json')
+function getSetting(k, def) {
+  try { const j = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); return k in j ? j[k] : def } catch { return def }
+}
+function setSetting(k, v) {
+  let j = {}
+  try { j = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) } catch { /* nouveau fichier */ }
+  j[k] = v
+  try { fs.writeFileSync(settingsFile(), JSON.stringify(j)) } catch { /* ignoré */ }
+}
+function showMain() {
+  if (!mainWin || mainWin.isDestroyed()) { createWindow(); return }
+  if (mainWin.isMinimized()) mainWin.restore()
+  mainWin.show()
+  mainWin.focus()
+}
+function trayMenu() {
+  return Menu.buildFromTemplate([
+    { label: 'Ouvrir MonApp', click: showMain },
+    { label: inCall ? 'En appel vocal…' : 'Pas en appel', enabled: false },
+    { type: 'separator' },
+    { label: 'Réduire dans la zone de notification quand je ferme la fenêtre', type: 'checkbox', checked: getSetting('closeToTray', true), click: (i) => setSetting('closeToTray', i.checked) },
+    { type: 'separator' },
+    { label: 'Quitter (coupe aussi l\'appel)', click: () => { quitting = true; app.quit() } },
+  ])
+}
+function makeTray() {
+  if (tray && !tray.isDestroyed()) return
+  let img = nativeImage.createFromPath(path.join(__dirname, '..', 'dist', 'icon-192.png'))
+  if (img.isEmpty()) img = nativeImage.createFromPath(path.join(__dirname, '..', 'build', 'icon.png'))
+  tray = new Tray(img.isEmpty() ? nativeImage.createEmpty() : img.resize({ width: 16, height: 16 }))
+  tray.setToolTip('MonApp')
+  tray.setContextMenu(trayMenu())
+  tray.on('click', showMain)
+  tray.on('double-click', showMain)
+}
+// La fenêtre dit si on est en appel : on empêche alors l'ordinateur de mettre l'appli en veille
+ipcMain.on('call:state', (_e, on) => {
+  inCall = Boolean(on)
+  try {
+    if (inCall && psbId === null) psbId = powerSaveBlocker.start('prevent-app-suspension')
+    else if (!inCall && psbId !== null) { powerSaveBlocker.stop(psbId); psbId = null }
+  } catch { /* ignoré */ }
+  if (tray && !tray.isDestroyed()) { tray.setToolTip(inCall ? 'MonApp — en appel vocal' : 'MonApp'); tray.setContextMenu(trayMenu()) }
+})
+app.on('before-quit', () => { quitting = true })
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -24,6 +77,18 @@ function createWindow() {
   })
 
   mainWin = win
+  // Fermer la fenêtre = réduire dans la barre des tâches (zone de notification) : l'appel vocal et les messages continuent.
+  // « Quitter » dans le menu de l'icône arrête vraiment l'appli.
+  win.on('close', (e) => {
+    if (quitting || !getSetting('closeToTray', true)) return
+    e.preventDefault()
+    win.hide()
+    makeTray()
+    if (!trayTipShown) {
+      trayTipShown = true
+      try { tray && tray.displayBalloon && tray.displayBalloon({ title: 'MonApp tourne toujours', content: "Clique sur l'icône près de l'horloge pour la rouvrir. Clic droit > Quitter pour l'arrêter." }) } catch { /* ignoré */ }
+    }
+  })
   win.on('closed', () => {
     mainWin = null
     if (overlayWin && !overlayWin.isDestroyed()) overlayWin.close()

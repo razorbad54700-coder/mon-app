@@ -222,7 +222,6 @@ module.exports = function init(X) {
       purgeWatch()
       const { cid, w } = myVoiceChannel(user)
       const b = await readBody(req)
-      const s = X.serverOfChannel(cid)
       let next = w
       if (b.action === 'load') {
         const id = String(b.videoId || '')
@@ -235,7 +234,7 @@ module.exports = function init(X) {
       else if (b.action === 'stop') next = null
       else throw bad('Action inconnue.')
       if (next) watch.set(cid, next); else watch.delete(cid)
-      X.broadcast(s, 'watch', { channelId: cid, state: next ? watchView(next) : null })
+      X.roomBroadcast(cid, 'watch', { channelId: cid, state: next ? watchView(next) : null })
       send(res, 200, { state: next ? watchView(next) : null }); return true
     }
     if (p === '/api/me/wrapped' && method === 'GET') {

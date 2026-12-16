@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 0.18.1
+- **Appels privés** : bouton téléphone dans les conversations privées. Sonnerie chez l'autre (fenêtre « X t'appelle… » avec Répondre / Refuser, sonnerie sonore), notification téléphone si Firebase est actif, appel manqué / refusé / terminé noté dans la conversation. Pendant l'appel : micro, casque, caméra, partage d'écran, vidéo YouTube partagée et salle de jeux. *(serveur : `server.js`, `arcade.js`, `social.js`)*
+- **Appel actif en arrière-plan** : sur PC, fermer la fenêtre réduit l'appli près de l'horloge (appel et messages continuent ; l'ordinateur ne se met plus en veille pendant un appel ; clic droit sur l'icône > Quitter). Sur Android, un service au premier plan (notification « appel vocal en cours ») garde le micro actif. Dans un navigateur, la fiche « média en cours » est affichée (le système peut quand même couper le micro en arrière-plan, surtout sur iPhone : utiliser l'appli).
+- **Hébergement gratuit sans ton PC** : `GUIDE-HEBERGEMENT.txt` et script `installer-vps.sh` (Oracle Cloud Always Free ou n'importe quel Ubuntu/Debian toujours allumé), avec mise à jour en une commande `sudo monapp-maj`.
+- Bases du nouveau design 0.19 (notifications flottantes, états vides, confirmations) en préparation.
+
 ## 0.18.0
 **Important : il faut Node.js 22.13 ou plus récent (Node 24 convient).**
 - **Base de données SQLite** à la place des gros fichiers JSON : plus solide en cas de coupure de courant, bien plus rapide avec beaucoup de messages. Au premier démarrage, `data.json` et `messages.json` sont convertis automatiquement (copie dans `sauvegardes`, anciens fichiers renommés en `.ancien`). Sauvegardes automatiques en `.db`, vérifiées. Le serveur refuse de démarrer sur une base abîmée et explique comment restaurer. Option `dbDir` pour mettre la base sur le disque interne. *(serveur : `store.js`)*

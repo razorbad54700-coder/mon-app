@@ -1,0 +1,121 @@
+HÉBERGER MONAPP SUR UNE MACHINE GRATUITE TOUJOURS ALLUMÉE (plus besoin de ton PC)
+=================================================================================
+
+But : le serveur tourne 24 h/24 sur une petite machine « dans internet » (Oracle Cloud, offre
+« Always Free »). Rien ne tourne ni ne reste stocké sur ton ordinateur, et il n'y a plus de fenêtre noire à lancer.
+Tes potes se connectent quand ils veulent, même si ton PC est éteint.
+
+À SAVOIR AVANT DE COMMENCER (en toute honnêteté)
+- Oracle demande une carte bancaire pour vérifier l'identité à l'inscription. Tant que tu restes sur les machines
+  « Always Free », rien n'est débité (un blocage de 1 € environ peut apparaître puis disparaître).
+  Les cartes prépayées ou « virtuelles » sont souvent refusées.
+- L'offre peut changer : Oracle a réduit la machine gratuite « Ampere » à 2 cœurs / 12 Go en juin 2026. C'est largement
+  assez pour MonApp. Les règles précises (machine très peu utilisée qui serait arrêtée, etc.) n'ont pas pu être vérifiées :
+  garde donc une copie de tes sauvegardes de temps en temps (étape 12).
+- Les écrans d'Oracle changent souvent de nom. Si un bouton n'a pas exactement le nom écrit ici, cherche le plus proche.
+- Ce script a été testé en simulation, mais pas sur une vraie machine Oracle. Si un message d'erreur apparaît,
+  copie-le et envoie-le : il sera corrigé.
+- Ne mets JAMAIS le dossier « data » sur GitHub : ton dépôt est public, il contient les comptes et les messages.
+  Envoie seulement le dossier « serveur » du zip, tel quel (il ne contient pas « data »).
+
+ÉTAPE 1 : CRÉER LE COMPTE ORACLE CLOUD
+1. Va sur https://www.oracle.com/cloud/free/ et clique sur « Start for free » (Commencer gratuitement).
+2. Remplis le formulaire (pays, nom, e-mail), confirme l'e-mail, choisis un mot de passe.
+3. « Home region » (région d'origine) : choisis une région proche de toi (par exemple Frankfurt ou Paris).
+   ATTENTION : elle ne se change plus, et les machines gratuites ne se créent que dans cette région.
+4. Entre ton téléphone, puis ta carte bancaire (vérification). Valide. Attends l'e-mail « votre compte est prêt »
+   (quelques minutes, parfois plus).
+
+ÉTAPE 2 : CRÉER LA MACHINE
+1. Connecte-toi sur https://cloud.oracle.com/ (nom du compte = ton e-mail).
+2. En haut à gauche, clique sur le menu ☰ > Compute (Calcul) > Instances > « Create instance » (Créer une instance).
+3. Name : monapp.
+4. Image and shape > « Edit » > Image : « Change image » > choisis « Canonical Ubuntu » (24.04 ou 22.04) > Select image.
+5. Shape : « Change shape » > « Ampere » > « VM.Standard.A1.Flex » > mets 2 OCPU et 12 Go de mémoire > Select shape.
+   Si Oracle répond « Out of capacity » (plus de place) : réessaie plus tard (le soir, le matin tôt), ou prends à la place
+   « Specialty and previous generation » > « VM.Standard.E2.1.Micro » (étiquette « Always Free-eligible »). Elle est plus petite
+   (1 Go) mais suffit pour quelques dizaines d'amis.
+6. Networking : laisse tout par défaut, en vérifiant que « Assign a public IPv4 address » est bien coché.
+7. Add SSH keys : choisis « Generate a key pair for me » puis clique sur « Save private key » : un fichier
+   « ssh-key-AAAA-MM-JJ.key » se télécharge. GARDE-LE PRÉCIEUSEMENT (c'est ta clé pour entrer dans la machine ; ne le donne à personne).
+8. Clique sur « Create ». Attends que le rond passe au vert « RUNNING ». Note l'adresse « Public IP address » (par exemple 130.61.12.34).
+
+ÉTAPE 3 : ENTRER DANS LA MACHINE DEPUIS TON PC
+1. Sur ton PC : touche Windows > tape « PowerShell » > ouvre-le.
+2. Si Windows se plaint plus tard que la clé est « UNPROTECTED », tape d'abord ces deux lignes (remplace le chemin par celui de ta clé) :
+     icacls "C:\Users\TOI\Downloads\ssh-key-2026-12-16.key" /inheritance:r
+     icacls "C:\Users\TOI\Downloads\ssh-key-2026-12-16.key" /grant:r "$($env:USERNAME):R"
+3. Connecte-toi (remplace le chemin et l'adresse IP) :
+     ssh -i "C:\Users\TOI\Downloads\ssh-key-2026-12-16.key" ubuntu@130.61.12.34
+4. À la question « Are you sure you want to continue connecting », tape  yes  puis Entrée.
+5. Tu vois une ligne qui finit par  ubuntu@monapp:~$  : tu es dans la machine. Toutes les commandes suivantes se tapent ici.
+
+ÉTAPE 4 : INSTALLER LE SERVEUR (une seule commande)
+Remplace TONPSEUDO/TONDEPOT par ton dépôt GitHub (le même que pour les mises à jour automatiques ; il doit être public) :
+     curl -fsSL https://raw.githubusercontent.com/TONPSEUDO/TONDEPOT/main/serveur/installer-vps.sh | sudo bash -s -- TONPSEUDO/TONDEPOT
+Il faut avoir envoyé auparavant le dossier « serveur » de cette version sur GitHub (il contient ce script).
+Attends 2 à 4 minutes. À la fin, il doit écrire « Le serveur MonApp tourne : {"ok":true,...} ».
+
+ÉTAPE 5 : L'ADRESSE HTTPS FIXE (Tailscale, gratuit, comme sur ton PC)
+1. Dans la machine :   sudo tailscale up --hostname=monapp
+2. Une adresse https://login.tailscale.com/a/... s'affiche. Ouvre-la dans le navigateur de ton PC, connecte-toi avec le MÊME compte
+   Tailscale que sur ton PC et clique sur « Connect ». Dans PowerShell, la commande se termine.
+3. Dans la machine :   sudo tailscale funnel --bg 3000
+   Si Tailscale répond qu'il faut activer Funnel / HTTPS, ouvre le lien indiqué, active, puis relance la commande.
+4. Elle affiche ton adresse fixe, par exemple  https://monapp.tail27e1dd.ts.net  : c'est CELLE-LÀ que tes potes utiliseront.
+
+ÉTAPE 6 : DIRE AU SERVEUR QUELLE EST SON ADRESSE
+     cd /opt/monapp/serveur
+     sudo -u monapp node outils/adresse-fixe.js
+- « Adresse publique » : colle ton adresse https://monapp.xxxx.ts.net
+- Les autres lignes : Entrée pour garder (ou renseigne le dépôt GitHub et le code d'inscription).
+Puis :   sudo systemctl restart monapp
+
+ÉTAPE 7 : TESTER
+Sur ton téléphone, wifi coupé (4G), ouvre  https://monapp.xxxx.ts.net/api/health  : tu dois voir {"ok":true,...}.
+Ouvre ensuite  https://monapp.xxxx.ts.net  : l'appli web s'affiche.
+
+ÉTAPE 8 : GARDER TES COMPTES ET TES MESSAGES ACTUELS (si tu veux déménager depuis ton PC)
+1. Ferme le serveur sur ton PC (la fenêtre noire).
+2. Dans PowerShell sur ton PC (pas dans la machine) : copie le dossier data (remplace les chemins et l'adresse IP) :
+     scp -i "C:\Users\TOI\Downloads\ssh-key-2026-12-16.key" -r "C:\Users\TOI\Documents\serveur\data" ubuntu@130.61.12.34:/tmp/data-pc
+3. Dans la machine :
+     sudo systemctl stop monapp
+     sudo rm -rf /opt/monapp/serveur/data
+     sudo mv /tmp/data-pc /opt/monapp/serveur/data
+     sudo chown -R monapp:monapp /opt/monapp/serveur/data
+4. Ouvre   sudo nano /opt/monapp/serveur/data/config.json   : s'il contient une ligne « dbDir » (chemin Windows), supprime cette ligne
+   (Ctrl + O, Entrée, Ctrl + X pour enregistrer). Mets aussi la nouvelle adresse dans « adressePublique »
+   (ou refais l'étape 6).
+5. Démarre :   sudo systemctl start monapp
+Le fichier « cle-serveur.key » du dossier data doit venir avec : sans lui, la double sécurité des comptes ne marche plus.
+
+ÉTAPE 9 : ARRÊTER L'ANCIEN SERVEUR DU PC
+- Ferme la fenêtre noire du serveur sur ton PC. Si tu avais lancé le démarrage automatique : double-clique sur « retirer-demarrage-auto.bat ».
+- PowerShell sur ton PC :  tailscale funnel reset   (l'ancienne adresse ne répondra plus).
+- Dis à tes potes la NOUVELLE adresse (dans l'appli : « Adresse du serveur » à l'écran de connexion). L'ancienne adresse ne marchera plus.
+  Si tu as mis l'adresse dans l'appli (src/lib/defaults.ts), il faut refaire les builds.
+
+ÉTAPE 10 : PLUS TARD, METTRE À JOUR
+1. Envoie les nouveaux fichiers du dossier « serveur » sur GitHub (et relance « Build Web » si l'appli web a changé).
+2. Dans la machine (PowerShell > ssh) :   sudo monapp-maj
+   Les comptes et les messages ne sont pas touchés.
+
+ÉTAPE 11 : COMMANDES UTILES (dans la machine)
+- Voir ce que fait le serveur :  sudo journalctl -u monapp -f      (Ctrl + C pour sortir)
+- Dernières 60 lignes :           sudo journalctl -u monapp -n 60 --no-pager
+- Redémarrer / arrêter :          sudo systemctl restart monapp   /   sudo systemctl stop monapp
+- État :                          sudo systemctl status monapp
+
+ÉTAPE 12 : SAUVEGARDES
+Le serveur fait des sauvegardes automatiques dans /opt/monapp/serveur/data/sauvegardes (sur la machine).
+Pour en récupérer une copie sur ton PC de temps en temps (dans PowerShell sur ton PC) :
+     scp -i "C:\Users\TOI\Downloads\ssh-key-2026-12-16.key" -r ubuntu@130.61.12.34:/opt/monapp/serveur/data/sauvegardes "C:\Users\TOI\Documents\sauvegardes-monapp"
+Restauration : voir « outils/restaurer.js » dans LISEZMOI.txt.
+
+SI ORACLE REFUSE TON INSCRIPTION
+Le script « installer-vps.sh » marche sur n'importe quelle machine Ubuntu ou Debian toujours allumée (par exemple un petit serveur
+payant à quelques euros par mois chez un autre hébergeur). Les étapes 3 à 12 sont identiques.
+
+NOTE SUR LE VOCAL
+Le son passe en direct entre les personnes, pas par cette machine : l'hébergement ne change rien à la qualité du vocal.

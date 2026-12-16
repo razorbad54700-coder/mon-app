@@ -22,4 +22,6 @@ contextBridge.exposeInMainWorld('monappDesktop', {
     return () => ipcRenderer.removeListener('update:progress', h)
   },
   overlay: (payload) => ipcRenderer.send('overlay:update', payload),
+  // l'appli prévient quand un appel vocal commence / se termine (pour éviter la mise en veille)
+  setInCall: (on) => ipcRenderer.send('call:state', Boolean(on)),
 })
