@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { askConfirm } from '../lib/dialog'
 import * as api from '../lib/api'
 import Avatar from './Avatar'
 import ServerAdvanced from './ServerAdvanced'
@@ -182,13 +183,13 @@ export default function ServerSettings({
             </div>
             <label>Transférer la propriété</label>
             {server.isOwner ? (
-              <select value="" onChange={(e) => { const m = members.find((x) => x.id === e.target.value); if (m && confirm(`Donner le serveur à ${m.username} ? Tu ne seras plus propriétaire.`)) void run(() => api.transferServer(server.id, m.id), 'Propriété transférée') }}>
+              <select value="" onChange={(e) => { const m = members.find((x) => x.id === e.target.value); void (async () => { if (m && (await askConfirm(`Donner le serveur à ${m.username} ? Tu ne seras plus propriétaire.`))) void run(() => api.transferServer(server.id, m.id), 'Propriété transférée') })()}}>
                 <option value="">Choisir un membre…</option>
                 {members.filter((m) => m.id !== meId).map((m) => <option key={m.id} value={m.id}>{api.displayName(m)}</option>)}
               </select>
             ) : <p className="muted">Réservé au propriétaire.</p>}
             {server.isOwner && (
-              <button className="danger full" onClick={() => { if (confirm(`Supprimer définitivement « ${server.name} » ?`)) void api.deleteServer(server.id).then(onDeleted).catch((e) => setMsg({ ok: false, text: errMsg(e) })) }}>
+              <button className="danger full" onClick={() => { void (async () => { if ((await askConfirm(`Supprimer définitivement « ${server.name} » ?`))) void api.deleteServer(server.id).then(onDeleted).catch((e) => setMsg({ ok: false, text: errMsg(e) })) })()}}>
                 Supprimer le serveur
               </button>
             )}
@@ -254,7 +255,7 @@ export default function ServerSettings({
                     ? api.updateServer(server.id, { everyone: { permissions: rPerms } })
                     : api.updateRole(server.id, sel, { name: rName, color: rColor, hoist: rHoist, permissions: rPerms }))}>Enregistrer</button>
                   {sel !== 'everyone' && (
-                    <button className="danger" onClick={() => { if (confirm(`Supprimer le rôle ${rName} ?`)) void run(async () => { await api.deleteRole(server.id, sel); setSel('everyone') }, 'Rôle supprimé') }}>Supprimer</button>
+                    <button className="danger" onClick={() => { void (async () => { if ((await askConfirm(`Supprimer le rôle ${rName} ?`))) void run(async () => { await api.deleteRole(server.id, sel); setSel('everyone') }, 'Rôle supprimé') })()}}>Supprimer</button>
                   )}
                 </div>
               )}
@@ -316,7 +317,7 @@ export default function ServerSettings({
                 <div className="row" style={{ marginTop: 14 }}>
                   <button onClick={() => void run(() => api.patchChannelExtra(server.id, ch.id, { name: cName, topic: cTopic, category: cCat, roles: cRoles, ...(ch.type === 'text' ? { slowmode: cSlow, readonly: cRO, nsfw: cNsfw } : { userLimit: cLimit }) }))}>Enregistrer</button>
                   {server.channels.length > 1 && (
-                    <button className="danger" onClick={() => { if (confirm(`Supprimer ${ch.name} ?`)) void run(async () => { await api.deleteChannel(server.id, ch.id); setChSel(server.channels.find((c) => c.id !== ch.id)?.id ?? '') }, 'Salon supprimé') }}>Supprimer</button>
+                    <button className="danger" onClick={() => { void (async () => { if ((await askConfirm(`Supprimer ${ch.name} ?`))) void run(async () => { await api.deleteChannel(server.id, ch.id); setChSel(server.channels.find((c) => c.id !== ch.id)?.id ?? '') }, 'Salon supprimé') })()}}>Supprimer</button>
                   )}
                 </div>
               </>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { askConfirm } from '../lib/dialog'
 import * as api from '../lib/api'
 import { subscribe } from '../lib/events'
 import Avatar from './Avatar'
@@ -67,8 +68,8 @@ export default function FriendsPage({ onOpenDm }: { onOpenDm: (userId: string) =
             {[...data.friends].sort((a, b) => Number(a.status === 'offline') - Number(b.status === 'offline') || a.username.localeCompare(b.username)).map((u) => (
               <Row key={u.id} u={u}>
                 <button className="iconbtn" title="Envoyer un message" onClick={() => onOpenDm(u.id)}><Icon name="message" size={20} /></button>
-                <button className="iconbtn" title="Retirer des amis" onClick={() => { if (confirm(`Retirer ${u.username} de tes amis ?`)) void run(() => api.removeFriend(u.id)) }}><Icon name="x" size={20} /></button>
-                <button className="iconbtn" title="Bloquer" onClick={() => { if (confirm(`Bloquer ${u.username} ?`)) void run(() => api.blockUser(u.id)) }}><Icon name="block" size={20} /></button>
+                <button className="iconbtn" title="Retirer des amis" onClick={() => { void (async () => { if ((await askConfirm(`Retirer ${u.username} de tes amis ?`))) void run(() => api.removeFriend(u.id)) })()}}><Icon name="x" size={20} /></button>
+                <button className="iconbtn" title="Bloquer" onClick={() => { void (async () => { if ((await askConfirm(`Bloquer ${u.username} ?`))) void run(() => api.blockUser(u.id)) })()}}><Icon name="block" size={20} /></button>
               </Row>
             ))}
           </>

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import * as api from '../lib/api'
 import { useAuth } from '../lib/auth'
-import { askText } from '../lib/dialog'
+import { askText, askConfirm } from '../lib/dialog'
 
 type Tab = 'overview' | 'users' | 'servers' | 'reports' | 'announce' | 'host'
 
@@ -101,7 +101,7 @@ function Host({ say, fail }: P) {
 
       <div className="section-title"><span>Redémarrage</span></div>
       <p className="muted">Coupe puis relance le serveur (utile après une mise à jour des fichiers). Ça ne marche que si tu l’as lancé avec <code>lancer-serveur.bat</code> : sinon il s’éteint simplement.</p>
-      <button className="small danger" onClick={() => { if (confirm('Redémarrer le serveur ? Tout le monde sera déconnecté quelques secondes.')) void api.adminRestart().then(() => say(true, 'Redémarrage en cours…')).catch(fail) }}>Redémarrer le serveur</button>
+      <button className="small danger" onClick={() => { void (async () => { if ((await askConfirm('Redémarrer le serveur ? Tout le monde sera déconnecté quelques secondes.'))) void api.adminRestart().then(() => say(true, 'Redémarrage en cours…')).catch(fail) })()}}>Redémarrer le serveur</button>
     </div>
   )
 }
@@ -155,7 +155,7 @@ function Users({ ov, say, fail }: P & { ov: api.AdminOverview }) {
           <div className="row" style={{ marginTop: 8 }}>
             <button className="small" onClick={() => void run(async () => { const r = await api.adminGrant(sel.id, payload()); say(true, 'Donné : ' + (r.given.length > 8 ? `${r.given.length} choses (${r.given.slice(0, 4).join(', ')}…)` : r.given.join(', '))) }, 'Fait')}>🎁 Donner la sélection</button>
             <button className="small ghost" onClick={() => void run(() => api.adminRevoke(sel.id, { ...payload(), coins: maxCoins ? 0 : Number(coins) || 0 }), 'Retiré')}>Retirer la sélection</button>
-            <button className="small gold" onClick={() => { if (confirm(`MODE DIEU : donner à ${sel.username} les pièces illimitées, tous les objets et tous les badges ?`)) void run(async () => { const r = await api.adminGrant(sel.id, { coins: 'max', items: 'all', badges: 'all' }); say(true, `Tout donné à ${sel.username} (${r.given.length} choses)`) }, 'Fait') }}>👑 Tout donner</button>
+            <button className="small gold" onClick={() => { void (async () => { if ((await askConfirm(`MODE DIEU : donner à ${sel.username} les pièces illimitées, tous les objets et tous les badges ?`))) void run(async () => { const r = await api.adminGrant(sel.id, { coins: 'max', items: 'all', badges: 'all' }); say(true, `Tout donné à ${sel.username} (${r.given.length} choses)`) }, 'Fait') })()}}>👑 Tout donner</button>
           </div>
           <p className="muted" style={{ marginBottom: 4 }}>Objets : {allItems ? `tout le catalogue (${ov.shop.length})` : `${items.length} sélectionné${items.length > 1 ? 's' : ''}`}</p>
           <div className="row">
@@ -183,7 +183,7 @@ function Users({ ov, say, fail }: P & { ov: api.AdminOverview }) {
           <div className="row" style={{ marginTop: 12 }}>
             <input style={{ maxWidth: 200 }} type="text" placeholder="Nouveau mot de passe" value={pw} onChange={(e) => setPw(e.target.value)} />
             <button className="small ghost" onClick={() => void run(() => api.adminPassword(sel.id, pw), 'Mot de passe changé (il est déconnecté)')}>Changer le mot de passe</button>
-            <button className="small danger" onClick={() => { if (confirm(`${sel.disabled ? 'Réactiver' : 'Désactiver'} le compte de ${sel.username} ?`)) void run(async () => { await api.adminDisable(sel.id, !sel.disabled); setSel(null) }, 'Fait') }}>{sel.disabled ? 'Réactiver le compte' : 'Désactiver le compte'}</button>
+            <button className="small danger" onClick={() => { void (async () => { if ((await askConfirm(`${sel.disabled ? 'Réactiver' : 'Désactiver'} le compte de ${sel.username} ?`))) void run(async () => { await api.adminDisable(sel.id, !sel.disabled); setSel(null) }, 'Fait') })()}}>{sel.disabled ? 'Réactiver le compte' : 'Désactiver le compte'}</button>
           </div>
         </div>
       )}
@@ -213,7 +213,7 @@ function Servers({ say, fail }: P) {
             await run(async () => { const r = await api.adminBoostServer(s.id, Number(n) || 0); say(true, `${r.count} boost(s) actifs, niveau ${r.level}`) }, 'Boosts offerts')
           })()}>Boosts</button>
           <button className="small ghost" onClick={() => void run(() => api.adminLockServer(s.id), 'Verrouillage inversé')}>🔒</button>
-          <button className="small danger" onClick={() => { if (confirm(`Supprimer DÉFINITIVEMENT « ${s.name} » ?`)) void run(() => api.adminDeleteServer(s.id), 'Serveur supprimé') }}>Supprimer</button>
+          <button className="small danger" onClick={() => { void (async () => { if ((await askConfirm(`Supprimer DÉFINITIVEMENT « ${s.name} » ?`))) void run(() => api.adminDeleteServer(s.id), 'Serveur supprimé') })()}}>Supprimer</button>
         </div>
       ))}
       {!list.length && <p className="muted">Aucun serveur.</p>}

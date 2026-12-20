@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { askConfirm } from '../lib/dialog'
 import * as api from '../lib/api'
 import { getServerAddress } from '../lib/api'
 import { McSettings } from './Social'
@@ -66,7 +67,7 @@ export default function ServerExtras({ server, run }: { server: api.ServerInfo; 
             <span><b>🤖 {h.name}</b> <span className="muted">→ #{server.channels.find((c) => c.id === h.channelId)?.name ?? '?'}</span></span>
             <span>
               <button className="small ghost" onClick={() => setShown(shown === h.id ? null : h.id)}>{shown === h.id ? 'Masquer' : 'Afficher l’adresse'}</button>{' '}
-              <button className="small danger" onClick={() => { if (confirm(`Supprimer le webhook ${h.name} ?`)) void run(async () => { await api.deleteWebhook(server.id, h.id); await loadH() }, 'Webhook supprimé') }}>Supprimer</button>
+              <button className="small danger" onClick={() => { void (async () => { if ((await askConfirm(`Supprimer le webhook ${h.name} ?`))) void run(async () => { await api.deleteWebhook(server.id, h.id); await loadH() }, 'Webhook supprimé') })()}}>Supprimer</button>
             </span>
           </div>
           {shown === h.id && (

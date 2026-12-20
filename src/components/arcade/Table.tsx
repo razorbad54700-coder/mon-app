@@ -1,4 +1,5 @@
 // Salle de jeux — jeux de table (v0.17) : échecs, cartes à couleurs, poker, loup-garou.
+import { askConfirm } from '../../lib/dialog'
 import { useEffect, useMemo, useState } from 'react'
 import { colorOf, nameOf, useCountdown, type GameProps } from '../../lib/arcade'
 
@@ -89,7 +90,7 @@ export function ChessGame(p: GameProps) {
       {me >= 0 && p.s.phase === 'play' && (
         <div className="ar-row">
           {st.drawOffer && st.drawOffer !== p.me ? (<><span className="ar-note">Nulle proposée :</span><button onClick={() => go(p, { type: 'draw' })}>Accepter</button><button className="ghost" onClick={() => go(p, { type: 'refuse' })}>Refuser</button></>) : (
-            <><button className="ghost" disabled={st.drawOffer === p.me} onClick={() => go(p, { type: 'draw' })}>{st.drawOffer === p.me ? 'Nulle proposée…' : 'Proposer nulle'}</button><button className="ghost danger" onClick={() => { if (window.confirm('Abandonner la partie ?')) go(p, { type: 'resign' }) }}>Abandonner</button></>
+            <><button className="ghost" disabled={st.drawOffer === p.me} onClick={() => go(p, { type: 'draw' })}>{st.drawOffer === p.me ? 'Nulle proposée…' : 'Proposer nulle'}</button><button className="ghost danger" onClick={() => { void (async () => { if ((await askConfirm('Abandonner la partie ?'))) go(p, { type: 'resign' }) })()}}>Abandonner</button></>
           )}
         </div>
       )}

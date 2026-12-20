@@ -1,4 +1,4 @@
-import { askText } from '../lib/dialog'
+import { askText, askConfirm } from '../lib/dialog'
 import { useEffect, useState } from 'react'
 import * as api from '../lib/api'
 import Avatar from './Avatar'
@@ -143,9 +143,9 @@ export default function MemberCard({
         <div className="row" style={{ marginTop: 14, flexWrap: 'wrap' }}>
           {!mine && onOpenDm && <button className="small" onClick={() => onOpenDm(member.id)}>Message privé</button>}
           {!mine && <button className="small ghost" onClick={() => void run(async () => { const r = await api.addFriendById(member.id); setErr(r.state === 'friend' ? null : 'Demande d\'ami envoyée') })}>Ajouter en ami</button>}
-          {!mine && <button className="small danger" onClick={() => { if (confirm(`Bloquer ${member.username} ?`)) void run(async () => { await api.blockUser(member.id); onClose() }) }}>Bloquer</button>}
+          {!mine && <button className="small danger" onClick={() => { void (async () => { if ((await askConfirm(`Bloquer ${member.username} ?`))) void run(async () => { await api.blockUser(member.id); onClose() }) })()}}>Bloquer</button>}
           {!mine && p.kick_members && above && (
-            <button className="small danger" onClick={() => { if (confirm(`Exclure ${member.username} ?`)) void run(async () => { await api.kickMember(server.id, member.id); onClose() }) }}>Exclure</button>
+            <button className="small danger" onClick={() => { void (async () => { if ((await askConfirm(`Exclure ${member.username} ?`))) void run(async () => { await api.kickMember(server.id, member.id); onClose() }) })()}}>Exclure</button>
           )}
           {!mine && p.ban_members && above && (
             <button className="small danger" onClick={() => void (async () => { const r = await askText(`Bannir ${member.username} ? Raison (facultatif)`); if (r === null) return; const h = await askText('Durée en heures (0 = définitif)', '0'); if (h === null) return; void run(async () => { await api.banMember(server.id, member.id, r, Number(h) || 0); onClose() }) })()}>Bannir</button>

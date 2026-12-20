@@ -5,6 +5,8 @@ import { useAuth } from '../lib/auth'
 import Avatar from '../components/Avatar'
 import Icon from '../components/Icon'
 import { fxClass, styleOf } from '../lib/nameStyle'
+import { toast } from '../lib/toast'
+import { Empty } from '../components/Ui'
 
 type Tab = 'shop' | 'daily' | 'inv' | 'social' | 'quests' | 'badges'
 type Sort = 'price' | 'price_desc' | 'rarity' | 'name'
@@ -25,7 +27,9 @@ export default function ShopPage() {
   const [eco, setEco] = useState<api.Economy | null>(null)
   const [catalog, setCatalog] = useState<api.ShopCatalog | null>(null)
   const [tab, setTab] = useState<Tab>('shop')
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  // Les retours (acheté, équipé, erreur…) passent par les notifications flottantes
+  const setMsg = (m: { ok: boolean; text: string }) => toast(m.text, m.ok ? 'ok' : 'error')
+  const [loadFail, setLoadFail] = useState(false)
 
   // Filtres du catalogue
   const [slot, setSlot] = useState<api.ShopSlot>('name_fx')
@@ -63,7 +67,7 @@ export default function ShopPage() {
         api.getFriends().then((f) => { if (alive) setFriends(f.friends) }).catch(() => {})
         api.listTrades().then((t) => { if (alive) setTrades(t) }).catch(() => {})
       } catch (err) {
-        if (alive) setMsg({ ok: false, text: err instanceof Error ? err.message : 'Erreur' })
+        if (alive) { setLoadFail(true); setMsg({ ok: false, text: err instanceof Error ? err.message : 'Erreur' }) }
       }
     })()
     return () => { alive = false }
@@ -193,8 +197,9 @@ export default function ShopPage() {
   const shown = list.slice(0, visible)
 
   return (
-    <div className="center" style={{ alignItems: 'start' }}>
-      <div className="card wide shop-card">
+    <div className="center shop-page">
+      <div className="shop-layout">
+        <aside className="shop-side">
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <h1 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}><Icon name="coin" size={28} /> {eco ? (god ? '∞' : eco.coins) : '…'}</h1>
           <Link to="/"><button className="ghost small">Retour</button></Link>
@@ -220,13 +225,17 @@ export default function ShopPage() {
           </button>
         )}
 
-        <div className="tabs">
+        <div className="tabs shop-vtabs" role="tablist">
           {([['shop', '🛍 Boutique'], ['daily', '🔥 Du jour'], ['inv', '🎒 Inventaire'], ['social', '🎁 Cadeaux & échanges'], ['quests', '📜 Quêtes'], ['badges', '🏅 Badges']] as [Tab, string][]).map(([id, l]) => (
-            <button key={id} className={tab === id ? '' : 'ghost'} onClick={() => setTab(id)}>{l}</button>
+            <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : 'ghost'} onClick={() => setTab(id)}>{l}</button>
           ))}
         </div>
 
-        {eco && !catalog && !msg && (tab === 'shop' || tab === 'inv') && <p className="muted">Chargement du catalogue…</p>}
+        </aside>
+        <section className="shop-main">
+        {!eco && !loadFail && <div className="skeleton" aria-busy="true"><span className="sk" style={{ height: 38 }} /><span className="sk" style={{ height: 170 }} /><span className="sk" style={{ height: 170 }} /></div>}
+        {loadFail && <Empty icon="🛍️" title="La boutique ne se charge pas" text="Vérifie ta connexion au serveur, puis recharge la page." />}
+        {eco && !catalog && (tab === 'shop' || tab === 'inv') && <div className="skeleton" aria-busy="true"><span className="sk" style={{ height: 170 }} /><span className="sk" style={{ height: 170 }} /></div>}
 
         {eco && catalog && (tab === 'shop' || tab === 'inv') && (
           <div>
@@ -407,7 +416,7 @@ export default function ShopPage() {
           </div>
         )}
 
-        {msg && <div className={msg.ok ? 'success' : 'error'} role="status">{msg.text}</div>}
+        </section>
       </div>
     </div>
   )

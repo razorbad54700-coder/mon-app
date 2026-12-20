@@ -14,7 +14,11 @@ export function subscribe(fn: Listener): () => void {
   }
 }
 
+let retryTimer: ReturnType<typeof setTimeout> | null = null
+let retryDelay = 2000
+
 export function stopEvents() {
+  if (retryTimer) { clearTimeout(retryTimer); retryTimer = null }
   source?.close()
   source = null
 }
@@ -37,5 +41,12 @@ export function startEvents() {
       listeners.forEach((l) => l(type, data))
     })
   }
-  es.onopen = () => listeners.forEach((l) => l('open', {}))
+  es.onopen = () => { retryDelay = 2000; listeners.forEach((l) => l('open', {})) }
+  // Le navigateur se reconnecte seul après une coupure réseau, mais pas après une réponse d'erreur du relais
+  // (502/503…) : dans ce cas la connexion est fermée pour de bon. On la rouvre avec une attente croissante.
+  es.onerror = () => {
+    if (es.readyState !== EventSource.CLOSED || source !== es || retryTimer) return
+    retryTimer = setTimeout(() => { retryTimer = null; if (source === es && getToken()) startEvents() }, retryDelay)
+    retryDelay = Math.min(30000, retryDelay * 2)
+  }
 }

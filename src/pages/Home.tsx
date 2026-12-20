@@ -9,7 +9,7 @@ import VoiceRoom, { ScreenPicker, desktop } from '../components/VoiceRoom'
 import BoostModal from '../components/BoostModal'
 import EventsModal from '../components/EventsModal'
 import InviteVoiceModal from '../components/InviteVoiceModal'
-import { askText } from '../lib/dialog'
+import { askText, askConfirm } from '../lib/dialog'
 import ServerSettings from '../components/ServerSettings'
 import MemberCard from '../components/MemberCard'
 import FriendsPage from '../components/FriendsPage'
@@ -26,6 +26,7 @@ import { GearButton, HeadsetIcon, MicIcon } from '../components/AnimIcons'
 import SignalBars from '../components/SignalBars'
 import QuickSwitcher from '../components/QuickSwitcher'
 import { McWidget, Welcome } from '../components/Social'
+import WhatsNew from '../components/WhatsNew'
 import { copyText } from '../lib/clipboard'
 import { IncomingCall, DmCallPanel } from '../components/DmCall'
 import { checkPendingCalls, initDmCall, startDmCall, syncWithVoice, useDmCall } from '../lib/dmcall'
@@ -429,7 +430,7 @@ export default function Home() {
                 {canSettings && <button onClick={() => setSettings(true)}>Paramètres du serveur{(server.reportsOpen ?? 0) > 0 ? ` (${server.reportsOpen} signalement${(server.reportsOpen ?? 0) > 1 ? 's' : ''})` : ''} <Icon name="gear" size={16} /></button>}
                 {perms.manage_channels && <button onClick={() => setNewChannel('')}>Créer un salon <Icon name="plus" size={16} /></button>}
                 {perms.manage_server && <button onClick={() => void act(() => api.resetInvite(server.id))}>Nouveau code d&apos;invitation <Icon name="refresh" size={16} /></button>}
-                {!server.isOwner && <><div className="sep" /><button className="red" onClick={() => { if (confirm(`Quitter « ${server.name} » ?`)) void act(() => api.leaveServer(server.id)) }}>Quitter le serveur <Icon name="logout" size={16} /></button></>}
+                {!server.isOwner && <><div className="sep" /><button className="red" onClick={() => { void (async () => { if ((await askConfirm(`Quitter « ${server.name} » ?`))) void act(() => api.leaveServer(server.id)) })()}}>Quitter le serveur <Icon name="logout" size={16} /></button></>}
               </div>
             )}
             <div className="panel-scroll">
@@ -585,7 +586,7 @@ export default function Home() {
               {listAccounts().filter((a) => a.username !== profile.username || a.server !== api.getServerAddress()).map((a) => (
                 <button key={a.server + a.username} onClick={() => switchTo(a)} title={a.server}>🔁 Passer sur {a.username}</button>
               ))}
-              <button onClick={() => { if (confirm('Ajouter un autre compte ? Ta session actuelle reste enregistrée.')) addAccount() }}>➕ Ajouter un compte</button>
+              <button onClick={() => { void (async () => { if ((await askConfirm('Ajouter un autre compte ? Ta session actuelle reste enregistrée.'))) addAccount() })()}}>➕ Ajouter un compte</button>
               <button onClick={() => void logout()}><Icon name="logout" size={16} /> Déconnexion</button>
             </div>
           )}
@@ -675,6 +676,7 @@ export default function Home() {
       {serversLoaded && !welcomeDone && profile && Date.now() - profile.created < 7 * 864e5 && !(() => { try { return localStorage.getItem('welcome:' + profile.id) } catch { return '1' } })() && (
         <Welcome userId={profile.id} hasServer={servers.length > 0} hasFriend={false} onClose={() => setWelcomeDone(true)} />
       )}
+      {serversLoaded && profile && <WhatsNew blocked={Date.now() - profile.created < 7 * 864e5 && !welcomeDone && !(() => { try { return localStorage.getItem('welcome:' + profile.id) } catch { return '1' } })()} />}
       {eventsOpen && server && <EventsModal server={server} me={profile} onClose={() => setEventsOpen(false)} />}
       {inviteFor && server && server.channels.find((c) => c.id === inviteFor) && (
         <InviteVoiceModal server={server} channel={server.channels.find((c) => c.id === inviteFor) as api.Channel} me={profile} members={members} inVoice={(server.voice?.[inviteFor] ?? []).map((p) => p.userId)} onClose={() => setInviteFor(null)} />

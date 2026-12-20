@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 
 export type Prefs = {
   accent: string
-  theme: 'oled' | 'night' | 'graphite' | 'contrast' | 'light' | 'custom'
+  theme: 'oled' | 'night' | 'graphite' | 'contrast' | 'light' | 'custom' | 'neon' | 'forest' | 'rose'
   customBg: string // couleur de fond du thème personnalisé
   compact: boolean
   fontSize: number

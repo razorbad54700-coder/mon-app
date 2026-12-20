@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { askConfirm } from '../lib/dialog'
 import * as api from '../lib/api'
 
 const blank: api.Game = { name: '', status: 'playing', platform: 'PC', hours: 0, rating: 0, favorite: false, emoji: '🎮', note: '' }
@@ -67,7 +68,7 @@ export default function GamesTab() {
             <span style={{ fontSize: 24 }}>{g.emoji}</span>
             <b className="grow ellipsis">{g.name}</b>
             <button className="small ghost" title="Favori" onClick={() => patch(i, { favorite: !g.favorite })}>{g.favorite ? '⭐' : '☆'}</button>
-            <button className="small danger" onClick={() => { if (confirm(`Retirer ${g.name} ?`)) void save(games.filter((_, j) => j !== i), isPublic, 'Jeu retiré') }}>✕</button>
+            <button className="small danger" onClick={() => { void (async () => { if ((await askConfirm(`Retirer ${g.name} ?`))) void save(games.filter((_, j) => j !== i), isPublic, 'Jeu retiré') })()}}>✕</button>
           </div>
           <div className="row" style={{ flexWrap: 'wrap' }}>
             <select style={{ width: 'auto' }} value={g.status} onChange={(e) => patch(i, { status: e.target.value as api.GameStatus })}>

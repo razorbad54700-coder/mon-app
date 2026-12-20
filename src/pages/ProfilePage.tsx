@@ -32,6 +32,18 @@ function KeyCapture({ value, onChange }: { value: string; onChange: (code: strin
 }
 
 type Tab = 'profile' | 'games' | 'year' | 'account' | 'security' | 'look' | 'av' | 'screen'
+// Thèmes proposés (l'aperçu est dessiné avec ces couleurs ; les vraies couleurs sont dans les fichiers de style)
+const THEMES: { id: 'oled' | 'night' | 'graphite' | 'contrast' | 'light' | 'custom' | 'neon' | 'forest' | 'rose'; label: string; bg: string; rail: string; accent: string; text: string }[] = [
+  { id: 'oled', label: 'OLED (par défaut)', bg: '#0b0f19', rail: '#04060b', accent: '#5865f2', text: '#f2f3f5' },
+  { id: 'night', label: 'Nuit', bg: '#0f1530', rail: '#050818', accent: '#5865f2', text: '#f2f3f5' },
+  { id: 'graphite', label: 'Graphite', bg: '#1a1b20', rail: '#0c0d10', accent: '#5865f2', text: '#f2f3f5' },
+  { id: 'contrast', label: 'Contraste élevé', bg: '#000', rail: '#000', accent: '#ffd000', text: '#fff' },
+  { id: 'light', label: 'Clair', bg: '#f4f5f8', rail: '#dfe2ea', accent: '#5865f2', text: '#1b1d24' },
+  { id: 'neon', label: 'Néon', bg: '#0d0a1f', rail: '#030209', accent: '#b14cff', text: '#f2f3f5' },
+  { id: 'forest', label: 'Forêt', bg: '#0e1a14', rail: '#040a07', accent: '#3ddc84', text: '#f2f3f5' },
+  { id: 'rose', label: 'Rose', bg: '#1f0f19', rail: '#0b0509', accent: '#ff5fa2', text: '#f2f3f5' },
+  { id: 'custom', label: 'Personnalisé', bg: '#14213d', rail: '#0b1426', accent: '#5865f2', text: '#f2f3f5' },
+]
 const ACCENTS = ['#7c5cff', '#00b8d9', '#23a55a', '#f0b232', '#f23f43', '#ff4ecd', '#ff7a45']
 
 // Notifications du téléphone (appli Android seulement) : active / coupe sur tous mes téléphones
@@ -124,14 +136,18 @@ export default function ProfilePage() {
   const bannerStyle = newBanner ? `center/cover url(${newBanner})` : newBanner === undefined && profile.banner_url ? `center/cover url(${profile.banner_url})` : banColors.length ? gradientCss(banColors, banAngle) : useBannerColor ? bannerColor : 'linear-gradient(90deg, var(--accent), #00e5ff55)'
 
   return (
-    <div className="center">
-      <div className="card wide">
-        <h1>Réglages</h1>
-        <div className="tabs">
+    <div className="center shop-page">
+      <div className="shop-layout settings-layout">
+        <aside className="shop-side">
+        <h1 style={{ margin: 0 }}>Réglages</h1>
+        <div className="tabs shop-vtabs" role="tablist">
           {([['profile', 'Profil'], ['games', '🎮 Jeux'], ['year', '📊 Mon année'], ['account', 'Compte'], ['security', '🔒 Sécurité'], ['look', 'Apparence'], ['av', 'Audio / Vidéo'], ['screen', 'Partage d’écran']] as [Tab, string][]).map(([id, l]) => (
-            <button key={id} className={tab === id ? '' : 'ghost'} onClick={() => { setTab(id); setMsg(null) }}>{l}</button>
+            <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : 'ghost'} onClick={() => { setTab(id); setMsg(null) }}>{l}</button>
           ))}
         </div>
+        <Link to="/"><button type="button" className="ghost full">← Retour à l’accueil</button></Link>
+        </aside>
+        <section className="shop-main">
 
         {tab === 'profile' && (
           <form onSubmit={onSave}>
@@ -249,14 +265,17 @@ export default function ProfilePage() {
               <input type="color" style={{ width: 60 }} value={prefs.accent} onChange={(e) => setPrefs({ accent: e.target.value })} />
             </div>
             <label>Thème</label>
-            <select value={prefs.theme} onChange={(e) => setPrefs({ theme: e.target.value as typeof prefs.theme })}>
-              <option value="oled">OLED (noir profond, par défaut)</option>
-              <option value="night">Nuit (bleu foncé)</option>
-              <option value="graphite">Graphite (gris neutre)</option>
-              <option value="contrast">Contraste élevé (lisibilité maximale)</option>
-              <option value="light">Clair</option>
-              <option value="custom">Personnalisé (tu choisis la couleur de fond)</option>
-            </select>
+            <div className="theme-grid" role="radiogroup" aria-label="Thème">
+              {THEMES.map((t) => (
+                <button key={t.id} type="button" role="radio" aria-checked={prefs.theme === t.id} className={'theme-card' + (prefs.theme === t.id ? ' on' : '')} onClick={() => setPrefs(t.id === 'neon' || t.id === 'forest' || t.id === 'rose' ? { theme: t.id, accent: t.accent } : { theme: t.id })}>
+                  <div className="theme-prev" aria-hidden="true">
+                    <i style={{ background: t.rail }} />
+                    <div className="tp-main" style={{ background: t.bg }}><b style={{ background: t.accent, width: '70%' }} /><b style={{ background: t.text, width: '45%', opacity: .5 }} /></div>
+                  </div>
+                  <span>{t.label}</span>
+                </button>
+              ))}
+            </div>
             {prefs.theme === 'custom' && (
               <>
                 <label>Couleur de fond</label>
@@ -350,7 +369,7 @@ export default function ProfilePage() {
             </p>
           </div>
         )}
-        {tab !== 'profile' && <div className="row" style={{ marginTop: 18 }}><Link to="/"><button type="button" className="ghost">Retour</button></Link></div>}
+        </section>
       </div>
     </div>
   )

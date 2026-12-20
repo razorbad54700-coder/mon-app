@@ -1,5 +1,5 @@
-import { askText } from '../lib/dialog'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { askText, askConfirm } from '../lib/dialog'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import * as api from '../lib/api'
 import { subscribe } from '../lib/events'
 import Avatar from './Avatar'
@@ -28,6 +28,16 @@ try {
 function isOnlyEmoji(text: string, hasMedia: boolean) {
   if (!text || hasMedia || text.length > 40 || !EMOJI_ONE || !EMOJI_ALL) return false
   return EMOJI_ONE.test(text) && (text.match(EMOJI_ALL)?.length ?? 0) <= 6
+}
+
+// Séparateurs de jours dans la conversation : « Aujourd'hui », « Hier », puis la date
+const dayKey = (t: number) => { const d = new Date(t); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate() }
+function dayLabel(t: number): string {
+  const d = new Date(t)
+  const now = new Date()
+  if (dayKey(t) === dayKey(now.getTime())) return "Aujourd'hui"
+  if (dayKey(t) === dayKey(now.getTime() - 864e5)) return 'Hier'
+  return d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' as const } : {}) })
 }
 
 export default function ChatView({
@@ -288,7 +298,7 @@ export default function ChatView({
         {compact ? <><Icon name="message" size={20} /><span>Discussion · {channel.name}</span></> : dm ? <><Avatar url={dm.avatar_url} name={dm.username} size={24} status={dm.status} /><span>{api.displayName(dm)}</span></> : <><Icon name={channel.readonly ? 'megaphone' : 'hash'} size={22} /><span>{channel.name}</span>{channel.topic && <span className="muted">| {channel.topic}</span>}{channel.slowmode > 0 && <span className="muted">· mode lent {channel.slowmode}s</span>}{channel.nsfw && <span className="pill">18+</span>}</>}
         <span style={{ flex: 1 }} />
         {dm && onCall && <button className="iconbtn" title={`Appeler ${dm.username}`} onClick={onCall}><Icon name="phone" size={20} /></button>}
-        {!dm && !compact && perms.manage_messages && <button className="iconbtn" title="Supprimer les derniers messages du salon" onClick={() => void (async () => { const n = await askText('Combien de messages supprimer ? (1 à 100)', '10'); if (n && confirm(`Supprimer les ${n} derniers messages de ce salon ?`)) void run(async () => { const r = await api.purgeChannel(channelId, Number(n)); setError(`${r.deleted} message(s) supprimé(s)`); await load() }) })()}><Icon name="trash" size={20} /></button>}
+        {!dm && !compact && perms.manage_messages && <button className="iconbtn" title="Supprimer les derniers messages du salon" onClick={() => void (async () => { const n = await askText('Combien de messages supprimer ? (1 à 100)', '10'); void (async () => { if (n && (await askConfirm(`Supprimer les ${n} derniers messages de ce salon ?`))) void run(async () => { const r = await api.purgeChannel(channelId, Number(n)); setError(`${r.deleted} message(s) supprimé(s)`); await load() }) })()})()}><Icon name="trash" size={20} /></button>}
         {!dm && !compact && <button className={'iconbtn' + (panel === 'pins' ? ' sel' : '')} title="Messages épinglés" onClick={() => void openPins()}><Icon name="pin" size={20} /></button>}
         {!dm && !compact && <button className={'iconbtn' + (panel === 'search' ? ' sel' : '')} title="Rechercher dans le serveur" onClick={() => setPanel(panel === 'search' ? null : 'search')}><Icon name="search" size={20} /></button>}
       </div>
@@ -356,13 +366,16 @@ export default function ChatView({
         )}
         {messages.filter((x) => !x.thread).map((m, i, vis) => {
           const prev = vis[i - 1]
-          const head = !prev || prev.author.id !== m.author.id || m.created - prev.created > 5 * 60 * 1000
+          const newDay = !prev || dayKey(prev.created) !== dayKey(m.created)
+          const head = newDay || prev.author.id !== m.author.id || m.created - prev.created > 5 * 60 * 1000
           const authorIsOwner = members.find((x) => x.id === m.author.id)?.isOwner
           const canDelete = m.author.id === me.id || (perms.manage_messages && !authorIsOwner)
           const nameCss = styleOf(m.author, m.author.role_color)
           const onlyEmoji = isOnlyEmoji(m.content, Boolean(m.image_url || m.gif_url))
           return (
-            <div key={m.id} className={'msg' + (active === m.id ? ' active' : '') + (m.system ? ' sys' : '') + (m.mentions?.includes(me.id) || m.mentions?.includes('everyone') ? ' mentioned' : '')} onClick={() => setActive(active === m.id ? null : m.id)}>
+            <Fragment key={m.id}>
+            {newDay && <div className="day-sep" role="separator"><span>{dayLabel(m.created)}</span></div>}
+            <div className={'msg' + (active === m.id ? ' active' : '') + (m.system ? ' sys' : '') + (m.mentions?.includes(me.id) || m.mentions?.includes('everyone') ? ' mentioned' : '')} onClick={() => setActive(active === m.id ? null : m.id)}>
               {m.reply && (
                 <div className="reply-ref">
                   <Icon name="chevronr" size={12} />
@@ -441,6 +454,7 @@ export default function ChatView({
                 )}
               </div>
             </div>
+            </Fragment>
           )
         })}
       </div>

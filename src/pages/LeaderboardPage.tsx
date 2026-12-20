@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Empty } from '../components/Ui'
 import { Link } from 'react-router-dom'
 import * as api from '../lib/api'
 import Avatar from '../components/Avatar'
@@ -40,18 +41,19 @@ export default function LeaderboardPage() {
   const unit = KINDS.find((k) => k.id === kind)?.unit ?? ''
 
   return (
-    <div className="center" style={{ alignItems: 'start' }}>
-      <div className="card wide">
-        <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h1 style={{ margin: 0 }}>🏆 Classements</h1>
-          <Link to="/"><button className="ghost small">Retour</button></Link>
-        </div>
-        <div className="shop-chips" style={{ marginTop: 12 }}>
-          {KINDS.map((k) => <button key={k.id} className={'chip' + (kind === k.id ? ' mine' : '')} onClick={() => setKind(k.id)}>{k.label}</button>)}
-        </div>
+    <div className="center shop-page">
+      <div className="shop-layout settings-layout">
+        <aside className="shop-side">
+          <h1 style={{ margin: 0, fontSize: 22 }}>🏆 Classements</h1>
+          <div className="tabs shop-vtabs" role="tablist">
+            {KINDS.map((k) => <button key={k.id} role="tab" aria-selected={kind === k.id} className={kind === k.id ? 'on' : 'ghost'} onClick={() => setKind(k.id)}>{k.label}</button>)}
+          </div>
+          <Link to="/"><button className="ghost full">← Retour à l’accueil</button></Link>
+        </aside>
+        <section className="shop-main">
         {kind === 'xp' && (
           servers.length === 0
-            ? <p className="muted">Rejoins un serveur pour voir son classement d’XP.</p>
+            ? <Empty icon="🌐" title="Aucun serveur" text="Rejoins un serveur pour voir son classement d’XP." />
             : <select value={serverId} onChange={(e) => setServerId(e.target.value)} aria-label="Serveur">{servers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
         )}
         {err && <div className="error">{err}</div>}
@@ -66,9 +68,10 @@ export default function LeaderboardPage() {
               <span className="lb-val">{r.value} <span className="muted" style={{ fontWeight: 400 }}>{unit}</span></span>
             </div>
           ))}
-          {data && data.top.length === 0 && <p className="muted">Personne dans ce classement pour l’instant.</p>}
-          {!data && !err && !(kind === 'xp' && !serverId) && <p className="muted">Chargement…</p>}
+          {data && data.top.length === 0 && <Empty icon="🏆" title="Personne dans ce classement" text="Joue, discute ou termine des quêtes pour apparaître ici." />}
+          {!data && !err && !(kind === 'xp' && !serverId) && <div className="skeleton" aria-busy="true"><span className="sk" style={{ height: 46 }} /><span className="sk" style={{ height: 46 }} /><span className="sk" style={{ height: 46 }} /></div>}
         </div>
+        </section>
       </div>
     </div>
   )

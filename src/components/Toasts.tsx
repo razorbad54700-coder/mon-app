@@ -9,8 +9,8 @@ export default function Toasts() {
   return (
     <div className="toasts" role="status" aria-live="polite">
       {list.map((t) => (
-        <button key={t.id} className={'toast ' + t.kind} onClick={() => dismissToast(t.id)} title="Fermer">
-          <span className="toast-ic" aria-hidden="true">{t.kind === 'ok' ? '✓' : t.kind === 'error' ? '!' : 'i'}</span>
+        <button key={t.id} className={'app-toast ' + t.kind} onClick={() => dismissToast(t.id)} title="Fermer">
+          <span className="app-toast-ic" aria-hidden="true">{t.kind === 'ok' ? '✓' : t.kind === 'error' ? '!' : 'i'}</span>
           <span>{t.text}</span>
         </button>
       ))}
