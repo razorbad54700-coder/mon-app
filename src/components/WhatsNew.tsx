@@ -4,12 +4,9 @@ import { APP_VERSION } from '../lib/api'
 // « Quoi de neuf ? » : s'affiche une fois par version, puis plus.
 const KEY = 'whatsnew:last'
 const NEWS: { icon: string; title: string; text: string }[] = [
-  { icon: '🛍️', title: 'Boutique, réglages et classements en pages larges', text: 'Un menu à gauche et beaucoup plus de place pour voir tes objets. Les pseudos ne sont plus coupés.' },
-  { icon: '🎨', title: 'Nouveaux thèmes', text: 'Néon, Forêt et Rose, avec un aperçu avant de choisir (Réglages > Apparence).' },
-  { icon: '🔔', title: 'Notifications flottantes', text: '« Acheté », « Copié », erreurs… : des messages clairs en bas à droite, sans fenêtre qui bloque.' },
-  { icon: '❓', title: 'Confirmations plus propres', text: 'Supprimer, bloquer, quitter : une vraie fenêtre de l’appli à la place des pop-ups du navigateur.' },
-  { icon: '📅', title: 'Jours dans la conversation', text: 'Les messages sont séparés par « Aujourd’hui », « Hier » puis la date.' },
-  { icon: '📞', title: 'Appels privés', text: 'Appelle un ami directement depuis votre conversation, même pendant que tu joues.' },
+  { icon: '💬', title: 'Nouveau logo', text: 'Une bulle de discussion néon avec une onde sonore : messages et vocal. Il est sur l’onglet, l’appli PC, le téléphone et l’écran de connexion.' },
+  { icon: '🎬', title: 'Écran de lancement animé', text: 'La bulle se dessine et l’onde monte à l’ouverture. Une seule fois par session, et jamais avec « réduire les animations ».' },
+  { icon: '🌌', title: 'Nouveau thème « Cosmique »', text: 'Violet profond, rose et menthe, avec un ciel étoilé sur la connexion. À essayer dans Réglages > Apparence.' },
 ]
 
 export default function WhatsNew({ blocked }: { blocked: boolean }) {
