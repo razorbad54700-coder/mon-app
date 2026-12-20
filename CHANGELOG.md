@@ -1,5 +1,12 @@
 # Journal des modifications
 
+## 0.20.0 — Nouveau logo et écran de lancement
+- **Nouveau logo** : une bulle de discussion néon (rose, violet, menthe) avec une onde sonore. Remplace le « M » violet : onglet, .exe, .apk, appli web installable, écrans de connexion et d'inscription (l'onde y bouge doucement).
+- **Écran de lancement animé** : la bulle se dessine, l'onde monte, le nom apparaît. Une fois par session ; jamais avec « réduire les animations » ou en mode léger.
+- **Thème « Cosmique »** (facultatif, Réglages > Apparence) : violet profond, rose et menthe, ciel étoilé sur la connexion. Le thème par défaut reste OLED.
+- Polices DM Sans et Poppins embarquées (utilisées par le thème Cosmique).
+- Fenêtre « Quoi de neuf ? » mise à jour.
+
 ## 0.19.1 — correctifs de sécurité et de fiabilité
 - **Sécurité (important)** : les aperçus de liens pouvaient être détournés pour lire des adresses internes du serveur en écrivant l'adresse sous une forme IPv6 déguisée (`[::ffff:127.0.0.1]`). Corrigé, avec blocage des passerelles IPv6 vers IPv4. *(serveur : `extras.js`)*
 - **Fiabilité** : si le relais d'hébergement répond par une erreur (502/503), l'appli rouvre toute seule la connexion temps réel avec une attente croissante, au lieu de rester muette.
