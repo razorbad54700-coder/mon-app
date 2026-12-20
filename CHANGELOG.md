@@ -1,5 +1,23 @@
 # Journal des modifications
 
+## 0.19.1 — correctifs de sécurité et de fiabilité
+- **Sécurité (important)** : les aperçus de liens pouvaient être détournés pour lire des adresses internes du serveur en écrivant l'adresse sous une forme IPv6 déguisée (`[::ffff:127.0.0.1]`). Corrigé, avec blocage des passerelles IPv6 vers IPv4. *(serveur : `extras.js`)*
+- **Fiabilité** : si le relais d'hébergement répond par une erreur (502/503), l'appli rouvre toute seule la connexion temps réel avec une attente croissante, au lieu de rester muette.
+- `.gitignore` : le dossier `serveur/data/` (comptes, messages, clés) et les fichiers `*.key`, `*.db` ne peuvent plus être envoyés par erreur sur GitHub.
+
+## 0.19.0 — premier lot du nouveau design (le reste arrive dans les versions suivantes)
+- **Boutique, réglages et classements en pages larges** avec un menu à gauche (en haut sur téléphone). Aperçus de pseudos de la boutique corrigés (plus de nom coupé en « a… »). Classements : podium or / argent / bronze, états « vide » et « chargement » propres.
+- **Notifications flottantes** (« Acheté », « +50 pièces ! », erreurs…) à la place des bandeaux fixes de la boutique.
+- **Confirmations de l'appli** à la place des pop-ups du navigateur (supprimer, bloquer, exclure, quitter, redémarrer…, 17 endroits).
+- **Thèmes** : cartes d'aperçu + 3 nouveaux thèmes (Néon, Forêt, Rose).
+- **Chat** : séparateurs de jours (« Aujourd'hui », « Hier », date).
+- **Bienvenue compacte sur téléphone**, et fenêtre **« Quoi de neuf ? »** une fois par version.
+- Pas dans ce lot : carte de profil au clic, vitrine de badges, écran de montée de niveau, lobby en grille de la salle de jeux, sons d'interface, transitions de pages, historique d'achats.
+
+## 0.18.2
+- **Hébergement gratuit sans carte bancaire** : le serveur sait tourner chez alwaysdata (offre gratuite). Nouveau script `installer-alwaysdata.sh` (installation et mise à jour en une commande, sans toucher au dossier `data`). Nouveau réglage `trustProxy` (data/config.json) pour que la limite d'inscriptions compte chaque personne séparément derrière le relais de l'hébergeur ; le serveur écoute aussi l'adresse donnée par l'hébergeur (variable `IP`). *(serveur : `server.js`, `installer-alwaysdata.sh`)*
+- Autre hébergeur gratuit sans carte : script `installer-serv00.sh` (Serv00, serveur lancé sur un port réservé, redémarrage automatique par cron).
+
 ## 0.18.1
 - **Appels privés** : bouton téléphone dans les conversations privées. Sonnerie chez l'autre (fenêtre « X t'appelle… » avec Répondre / Refuser, sonnerie sonore), notification téléphone si Firebase est actif, appel manqué / refusé / terminé noté dans la conversation. Pendant l'appel : micro, casque, caméra, partage d'écran, vidéo YouTube partagée et salle de jeux. *(serveur : `server.js`, `arcade.js`, `social.js`)*
 - **Appel actif en arrière-plan** : sur PC, fermer la fenêtre réduit l'appli près de l'horloge (appel et messages continuent ; l'ordinateur ne se met plus en veille pendant un appel ; clic droit sur l'icône > Quitter). Sur Android, un service au premier plan (notification « appel vocal en cours ») garde le micro actif. Dans un navigateur, la fiche « média en cours » est affichée (le système peut quand même couper le micro en arrière-plan, surtout sur iPhone : utiliser l'appli).

@@ -498,12 +498,21 @@ ${row('Dernière sauvegarde', i.lastBackup ? new Date(i.lastBackup).toLocaleStri
   // ---- Aperçus de liens (anti-SSRF : adresses privées interdites) ----
   const isPrivateIp = (ip) => {
     if (net.isIPv4(ip)) {
-      const [a, b] = ip.split('.').map(Number)
-      return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224
+      const [a, b, c] = ip.split('.').map(Number)
+      return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
+        (a === 100 && b >= 64 && b <= 127) || (a === 198 && (b === 18 || b === 19)) || (a === 192 && b === 0 && c === 0) || a >= 224
     }
-    const l = ip.toLowerCase()
-    if (l === '::1' || l === '::' || l.startsWith('fe80') || l.startsWith('fc') || l.startsWith('fd')) return true
-    if (l.startsWith('::ffff:')) return isPrivateIp(l.slice(7))
+    const l = ip.toLowerCase().replace(/^\[|\]$/g, '')
+    if (l === '::1' || l === '::' || l.startsWith('fe') || l.startsWith('fc') || l.startsWith('fd')) return true
+    // IPv4 écrite dans de l'IPv6 : « ::ffff:127.0.0.1 » ou, après normalisation par Node, « ::ffff:7f00:1 »
+    const m = l.match(/^(?:0{0,4}:){2,5}(?:ffff:)?(?:(\d+\.\d+\.\d+\.\d+)|([0-9a-f]{1,4}):([0-9a-f]{1,4}))$/)
+    if (m) {
+      if (m[1]) return isPrivateIp(m[1])
+      const hi = parseInt(m[2], 16), lo = parseInt(m[3], 16)
+      return isPrivateIp(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`)
+    }
+    // Passerelles IPv6 → IPv4 (NAT64, 6to4, Teredo) : on les refuse, elles peuvent viser une adresse interne
+    if (l.startsWith('64:ff9b:') || l.startsWith('2002:') || l.startsWith('2001:0:') || l.startsWith('2001::')) return true
     return false
   }
   async function safeUrl(u) {

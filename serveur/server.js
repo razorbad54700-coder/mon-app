@@ -18,7 +18,7 @@ const CLIP_DIR = dir('clips')
 const SOUND_DIR = dir('sons')
 
 // ---------- Configuration ----------
-const VERSION = '0.18.2'
+const VERSION = '0.19.1'
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json')
 let config
 try {

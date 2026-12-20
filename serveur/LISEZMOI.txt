@@ -189,3 +189,10 @@ Bouton 📺 dans un salon vocal : coller un lien YouTube, la lecture est synchro
 INSTALLER L'APPLI WEB SUR TÉLÉPHONE
 -----------------------------------
 Ouvrir l'adresse https du serveur dans Chrome (Android) ou Safari (iPhone), puis menu > « Ajouter à l'écran d'accueil ». Les notifications du téléphone ne fonctionnent que dans l'application Android.
+
+
+=== Hébergement gratuit sans carte bancaire : alwaysdata (0.18.2) ===
+Voir le script installer-alwaysdata.sh. Réglage à ajouter dans data/config.json :  "trustProxy": true
+(le script le fait tout seul à la première installation).
+Réglages du site dans le panneau alwaysdata : Type Node.js, commande « node server.js », répertoire www/monapp/serveur,
+Node 24, temps d'inactivité 0. Ton code d'inscription est dans data/config.json.
