@@ -1,0 +1,62 @@
+/* ===================== 0.20 — Nouvelle identité : logo « bulle + onde » et thème Cosmique ===================== */
+@font-face { font-family: "DM Sans"; src: url("./fonts/dmsans-var.woff") format("woff"); font-weight: 100 1000; font-style: normal; font-display: swap; }
+@font-face { font-family: "Poppins"; src: url("./fonts/poppins-500.woff") format("woff"); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: "Poppins"; src: url("./fonts/poppins-700.woff") format("woff"); font-weight: 700; font-style: normal; font-display: swap; }
+
+/* ---------- Logo : l'onde sonore bouge doucement sur l'écran de connexion ---------- */
+.logo { display: block; flex: none; overflow: visible; }
+.logo-live .logo-b { transform-box: fill-box; transform-origin: 50% 50%; animation: logoEq 1.8s ease-in-out infinite; }
+.logo-live .logo-b2 { animation-delay: -.5s; } .logo-live .logo-b3 { animation-delay: -1s; } .logo-live .logo-b4 { animation-delay: -.25s; } .logo-live .logo-b5 { animation-delay: -.8s; }
+@keyframes logoEq { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(.62); } }
+html[data-motion="reduced"] .logo *, html[data-gamelight="true"] .logo * { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .logo * { animation: none !important; } }
+.brand { flex-direction: column; gap: 8px; }
+.brand .logo { filter: drop-shadow(0 12px 22px rgba(139, 92, 255, .35)); }
+.brand-name { font-size: 26px; }
+
+/* ---------- Le thème ---------- */
+html[data-theme="cosmique"] {
+  --bg: #1b1048; --panel: #140b36; --panel2: #0f0828; --rail: #0b0620; --hover: #2a1a63; --line: #33217a;
+  --text: #fff1f6; --text2: #eadcff; --muted: #a89bd6;
+  --accent-hi: #ff86ab; --accent2: #3ee6c4; --gold: #ffb703; --danger: #ff4d6d; --ok: #3ee6c4; --live: #ff4d6d;
+  --surface-1: #140b36; --surface-2: #0f0828; --surface-3: #0b0620;
+  --glass-panel: rgba(20, 11, 54, .82); --glass-float: rgba(42, 26, 99, .8);
+  --stroke: rgba(255, 224, 240, .09); --stroke-2: rgba(255, 224, 240, .16);
+  --r-sm: 8px; --r-md: 12px; --r-lg: 18px;
+  --shadow-1: 0 1px 2px rgba(10, 2, 40, .4), 0 3px 10px rgba(10, 2, 40, .3);
+  --shadow-2: 0 10px 28px rgba(10, 2, 40, .55), 0 2px 8px rgba(10, 2, 40, .4);
+  --shadow-3: 0 28px 70px rgba(10, 2, 40, .7), 0 6px 18px rgba(10, 2, 40, .5);
+  --font: "DM Sans", "Inter", "Segoe UI Variable", "Segoe UI", ui-sans-serif, system-ui, -apple-system, "Helvetica Neue", sans-serif;
+  --font-display: "Poppins", "DM Sans", ui-sans-serif, system-ui, sans-serif;
+}
+html[data-theme="cosmique"], html[data-theme="cosmique"] body { background: #1b1048; }
+html[data-theme="cosmique"] .composer, html[data-theme="cosmique"] .msg textarea { background: #261660; }
+html[data-theme="cosmique"] .sidepanel, html[data-theme="cosmique"] .mention-list { background: #140b36; }
+html[data-theme="cosmique"] .msg:hover, html[data-theme="cosmique"] .msg.active { background: #21134f; }
+html[data-theme="cosmique"] ::selection { background: #ff5d8f88; color: #fff; }
+html[data-theme="cosmique"] ::-webkit-scrollbar-thumb { background: #33217a; }
+html[data-theme="cosmique"] h1, html[data-theme="cosmique"] h2, html[data-theme="cosmique"] .brand-name { font-family: var(--font-display); font-weight: 700; letter-spacing: -.01em; }
+html[data-theme="cosmique"] a { color: var(--accent-hi); }
+
+/* ---------- Écrans de connexion : un ciel étoilé ---------- */
+html[data-theme="cosmique"] .center {
+  position: relative; overflow: hidden;
+  background:
+    radial-gradient(60% 55% at 12% 8%, rgba(255, 93, 143, .30), transparent 62%),
+    radial-gradient(55% 50% at 92% 90%, rgba(62, 230, 196, .20), transparent 62%),
+    radial-gradient(40% 40% at 80% 15%, rgba(139, 92, 255, .30), transparent 65%),
+    #0b0620;
+}
+html[data-theme="cosmique"] .center::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .9;
+  background:
+    radial-gradient(2.2px 2.2px at 8% 22%, #fff 60%, transparent 62%), radial-gradient(1.8px 1.8px at 21% 71%, #ffd6e6 50%, transparent 52%),
+    radial-gradient(2.4px 2.4px at 33% 12%, #fff 50%, transparent 52%), radial-gradient(1.8px 1.8px at 46% 86%, #fff 50%, transparent 52%),
+    radial-gradient(2px 2px at 58% 30%, #c9b8ff 50%, transparent 52%), radial-gradient(1.8px 1.8px at 69% 66%, #fff 50%, transparent 52%),
+    radial-gradient(1.8px 1.8px at 77% 14%, #fff 50%, transparent 52%), radial-gradient(2.2px 2.2px at 90% 48%, #ffd6e6 50%, transparent 52%),
+    radial-gradient(1.8px 1.8px at 95% 80%, #fff 50%, transparent 52%), radial-gradient(2px 2px at 14% 92%, #c9b8ff 50%, transparent 52%),
+    radial-gradient(1.8px 1.8px at 40% 48%, #fff 50%, transparent 52%), radial-gradient(2px 2px at 84% 30%, #fff 50%, transparent 52%);
+}
+html[data-theme="cosmique"] .center > * { position: relative; }
+html[data-theme="cosmique"] .auth-card { background: rgba(27, 16, 72, .86); backdrop-filter: blur(14px); border-radius: 26px; padding: 32px 28px 28px; border: 1px solid var(--stroke-2);
+  box-shadow: 0 30px 80px rgba(10, 2, 40, .7), 0 0 0 1px rgba(255, 93, 143, .08), 0 0 60px -10px rgba(255, 93, 143, .25); }

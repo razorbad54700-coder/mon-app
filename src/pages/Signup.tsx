@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
+import Logo from '../components/Logo'
 import { fixedSignupCode, getServerAddress, isHosted, serverLocked, setServerAddress } from '../lib/api'
 
 export default function Signup() {
@@ -30,7 +31,7 @@ export default function Signup() {
   return (
     <div className="center">
       <form className="card auth-card" onSubmit={onSubmit}>
-        <div className="brand"><span className="brand-mark" aria-hidden="true">M</span><span className="brand-name">MonApp</span></div>
+        <div className="brand"><Logo size={96} live /><span className="brand-name">MonApp</span></div>
         <h1>Créer un compte</h1>
         <p className="muted lead">Quelques secondes, et tu es dans le vocal.</p>
         {!serverLocked && !isHosted && (

@@ -33,12 +33,13 @@ function KeyCapture({ value, onChange }: { value: string; onChange: (code: strin
 
 type Tab = 'profile' | 'games' | 'year' | 'account' | 'security' | 'look' | 'av' | 'screen'
 // Thèmes proposés (l'aperçu est dessiné avec ces couleurs ; les vraies couleurs sont dans les fichiers de style)
-const THEMES: { id: 'oled' | 'night' | 'graphite' | 'contrast' | 'light' | 'custom' | 'neon' | 'forest' | 'rose'; label: string; bg: string; rail: string; accent: string; text: string }[] = [
+const THEMES: { id: 'cosmique' | 'oled' | 'night' | 'graphite' | 'contrast' | 'light' | 'custom' | 'neon' | 'forest' | 'rose'; label: string; bg: string; rail: string; accent: string; text: string }[] = [
   { id: 'oled', label: 'OLED (par défaut)', bg: '#0b0f19', rail: '#04060b', accent: '#5865f2', text: '#f2f3f5' },
   { id: 'night', label: 'Nuit', bg: '#0f1530', rail: '#050818', accent: '#5865f2', text: '#f2f3f5' },
   { id: 'graphite', label: 'Graphite', bg: '#1a1b20', rail: '#0c0d10', accent: '#5865f2', text: '#f2f3f5' },
   { id: 'contrast', label: 'Contraste élevé', bg: '#000', rail: '#000', accent: '#ffd000', text: '#fff' },
   { id: 'light', label: 'Clair', bg: '#f4f5f8', rail: '#dfe2ea', accent: '#5865f2', text: '#1b1d24' },
+  { id: 'cosmique', label: 'Cosmique', bg: '#1b1048', rail: '#0b0620', accent: '#ff5d8f', text: '#fff1f6' },
   { id: 'neon', label: 'Néon', bg: '#0d0a1f', rail: '#030209', accent: '#b14cff', text: '#f2f3f5' },
   { id: 'forest', label: 'Forêt', bg: '#0e1a14', rail: '#040a07', accent: '#3ddc84', text: '#f2f3f5' },
   { id: 'rose', label: 'Rose', bg: '#1f0f19', rail: '#0b0509', accent: '#ff5fa2', text: '#f2f3f5' },
@@ -267,7 +268,7 @@ export default function ProfilePage() {
             <label>Thème</label>
             <div className="theme-grid" role="radiogroup" aria-label="Thème">
               {THEMES.map((t) => (
-                <button key={t.id} type="button" role="radio" aria-checked={prefs.theme === t.id} className={'theme-card' + (prefs.theme === t.id ? ' on' : '')} onClick={() => setPrefs(t.id === 'neon' || t.id === 'forest' || t.id === 'rose' ? { theme: t.id, accent: t.accent } : { theme: t.id })}>
+                <button key={t.id} type="button" role="radio" aria-checked={prefs.theme === t.id} className={'theme-card' + (prefs.theme === t.id ? ' on' : '')} onClick={() => setPrefs(t.id === 'cosmique' || t.id === 'neon' || t.id === 'forest' || t.id === 'rose' ? { theme: t.id, accent: t.accent } : { theme: t.id })}>
                   <div className="theme-prev" aria-hidden="true">
                     <i style={{ background: t.rail }} />
                     <div className="tp-main" style={{ background: t.bg }}><b style={{ background: t.accent, width: '70%' }} /><b style={{ background: t.text, width: '45%', opacity: .5 }} /></div>

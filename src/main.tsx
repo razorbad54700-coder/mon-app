@@ -15,6 +15,7 @@ import './arcade.css'
 import './light.css'
 import './v18.css'
 import './v19.css'
+import './identity.css'
 
 // Appli web installable (PWA) : uniquement quand elle est servie en https par un serveur, pas dans l'.exe ni l'.apk
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !(window as unknown as { Capacitor?: unknown }).Capacitor && !(window as unknown as { electron?: unknown }).electron) {

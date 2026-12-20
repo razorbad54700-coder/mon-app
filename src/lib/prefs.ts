@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 
 export type Prefs = {
   accent: string
-  theme: 'oled' | 'night' | 'graphite' | 'contrast' | 'light' | 'custom' | 'neon' | 'forest' | 'rose'
+  theme: 'cosmique' | 'oled' | 'night' | 'graphite' | 'contrast' | 'light' | 'custom' | 'neon' | 'forest' | 'rose'
   customBg: string // couleur de fond du thème personnalisé
   compact: boolean
   fontSize: number
@@ -84,7 +84,8 @@ const listeners = new Set<() => void>()
 
 function load(): Prefs {
   try {
-    return { ...defaults, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Prefs>
+    return { ...defaults, ...saved }
   } catch {
     return { ...defaults }
   }

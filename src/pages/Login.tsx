@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
+import Logo from '../components/Logo'
 import { getServerAddress, googleFlow, isHosted, NeedTwoFactor, ping, serverLocked, setServerAddress } from '../lib/api'
 
 export default function Login() {
@@ -62,7 +63,7 @@ export default function Login() {
     return (
       <div className="center">
         <form className="card auth-card" onSubmit={onCode}>
-          <div className="brand"><span className="brand-mark" aria-hidden="true">M</span><span className="brand-name">MonApp</span></div>
+          <div className="brand"><Logo size={96} live /><span className="brand-name">MonApp</span></div>
           <h1>Double sécurité</h1>
           <p className="muted lead">Entre le code à 6 chiffres de ton appli d&apos;authentification (ou un code de secours).</p>
           <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="123 456" inputMode="numeric" autoComplete="one-time-code" autoFocus required />
@@ -76,7 +77,7 @@ export default function Login() {
   return (
     <div className="center">
       <form className="card auth-card" onSubmit={onSubmit}>
-        <div className="brand"><span className="brand-mark" aria-hidden="true">M</span><span className="brand-name">MonApp</span></div>
+        <div className="brand"><Logo size={96} live /><span className="brand-name">MonApp</span></div>
         <h1>Content de te revoir !</h1>
         <p className="muted lead">Connecte-toi pour retrouver tes amis.</p>
         {!serverLocked && !isHosted && (
