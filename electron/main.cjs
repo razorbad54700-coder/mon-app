@@ -70,11 +70,19 @@ function createWindow() {
     webPreferences: { contextIsolation: true, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required', preload: path.join(__dirname, 'preload.cjs') },
   })
 
-  // Les liens externes s'ouvrent dans le navigateur
+  // Les liens externes s'ouvrent dans le navigateur — uniquement http(s) : jamais un fichier, un programme ou un
+  // protocole bizarre (v0.21). La fenêtre de l'appli ne peut pas non plus être redirigée vers un autre site.
+  const isWebUrl = (u) => { try { const p = new URL(u).protocol; return p === 'https:' || p === 'http:' } catch { return false } }
   win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url)
+    if (isWebUrl(url)) shell.openExternal(url)
     return { action: 'deny' }
   })
+  win.webContents.on('will-navigate', (e, url) => {
+    if (url.startsWith('file://')) return
+    e.preventDefault()
+    if (isWebUrl(url)) shell.openExternal(url)
+  })
+  win.webContents.on('will-attach-webview', (e) => e.preventDefault())
 
   mainWin = win
   // Fermer la fenêtre = réduire dans la barre des tâches (zone de notification) : l'appel vocal et les messages continuent.

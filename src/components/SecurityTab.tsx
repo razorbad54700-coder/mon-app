@@ -21,12 +21,26 @@ export default function SecurityTab() {
   const [devs, setDevs] = useState<api.DeviceSession[]>([])
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [pw, setPw] = useState({ old: '', next: '', again: '' })
+  const [pwMsg, setPwMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   const loadTf = () => void api.twoFaState().then(setTf).catch(() => {})
   const loadDevs = () => void api.listSessions().then(setDevs).catch(() => {})
   useEffect(() => { loadTf(); loadDevs() }, [])
   const fail = (e: unknown) => setMsg({ ok: false, text: e instanceof Error ? e.message : 'Erreur' })
 
+  async function savePassword() {
+    setPwMsg(null)
+    if (pw.next !== pw.again) return setPwMsg({ ok: false, text: 'Les deux nouveaux mots de passe ne sont pas identiques.' })
+    setBusy(true)
+    try {
+      await api.changePassword(pw.old, pw.next)
+      setPw({ old: '', next: '', again: '' })
+      setPwMsg({ ok: true, text: 'Mot de passe changé. Tes autres appareils ont été déconnectés.' })
+      loadDevs()
+    } catch (e) { setPwMsg({ ok: false, text: e instanceof Error ? e.message : 'Erreur' }) }
+    setBusy(false)
+  }
   async function start() {
     setBusy(true); setMsg(null)
     try { setSetup(await api.twoFaSetup()); setCode('') } catch (e) { fail(e) }
@@ -50,6 +64,15 @@ export default function SecurityTab() {
 
   return (
     <div>
+      <label>Changer mon mot de passe</label>
+      <p className="muted">8 caractères minimum, pas un mot de passe trop courant. Les autres appareils connectés à ton compte seront déconnectés.</p>
+      <input type="password" autoComplete="current-password" placeholder="Mot de passe actuel" value={pw.old} onChange={(e) => setPw({ ...pw, old: e.target.value })} />
+      <input type="password" autoComplete="new-password" placeholder="Nouveau mot de passe" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} style={{ marginTop: 6 }} />
+      <input type="password" autoComplete="new-password" placeholder="Nouveau mot de passe, encore une fois" value={pw.again} onChange={(e) => setPw({ ...pw, again: e.target.value })} style={{ marginTop: 6 }} />
+      <button style={{ marginTop: 8 }} disabled={busy || !pw.old || !pw.next || !pw.again} onClick={() => void savePassword()}>Changer le mot de passe</button>
+      {pwMsg && <p className={pwMsg.ok ? 'ok' : 'error'}>{pwMsg.text}</p>}
+      <hr style={{ margin: '18px 0', border: 0, borderTop: '1px solid var(--line)' }} />
+
       <label>Double sécurité (code à 6 chiffres)</label>
       <p className="muted">Même si quelqu&apos;un trouve ton mot de passe ou vole ta session, il ne pourra pas entrer sans le code de ton téléphone.</p>
 

@@ -261,6 +261,8 @@ export type DeviceSession = { id: string; name: string; ip: string; created: num
 export const listSessions = async () => (await call<{ sessions: DeviceSession[] }>('GET', '/me/sessions')).sessions
 export const revokeSession = (id: string) => call('DELETE', `/me/sessions/${id}`)
 export const revokeOtherSessions = () => call('POST', '/me/sessions/revoke-others')
+export const changePassword = (oldPassword: string, newPassword: string) => call<{ ok: boolean }>('POST', '/me/password', { oldPassword, newPassword })
+export const eventsTicket = async () => (await call<{ ticket: string }>('POST', '/events/ticket')).ticket
 export const twoFaState = () => call<{ enabled: boolean; backupLeft: number }>('GET', '/me/2fa')
 export const twoFaSetup = () => call<{ secret: string; uri: string }>('POST', '/me/2fa/setup')
 export const twoFaEnable = (code: string) => call<{ backupCodes: string[] }>('POST', '/me/2fa/enable', { code })
@@ -646,6 +648,15 @@ export type AdminUser = {
 }
 export type AdminServer = { id: string; name: string; owner: string; members: number; channels: number; lockdown: boolean; mine: boolean; invite: string; icon_url: string | null; boosts?: number }
 export const adminOverview = () => call<AdminOverview>('GET', '/admin/overview')
+export type AdminHealth = {
+  version: string; demarreDepuisSec: number; memoireMo: number; connectes: number; comptes: number
+  disque: { libreMo: number; totalMo: number } | null; baseMo: number | null; alertes: string[]
+  sauvegarde: { ok: boolean; dernierEnvoiSec: number | null; echecs: number; derniereErreur: string | null; jetonExpireLe: number | null } | null
+}
+export const adminHealth = () => call<AdminHealth>('GET', '/admin/health')
+export const adminSyncNow = () => call<{ sauvegarde: AdminHealth['sauvegarde'] }>('POST', '/admin/sync-now')
+export type AdminLogRow = { at: number; by: string; text: string }
+export const adminLog = async () => (await call<{ log: AdminLogRow[] }>('GET', '/admin/log')).log
 export const adminUsers = async (q: string) => (await call<{ users: AdminUser[] }>('GET', `/admin/users?q=${encodeURIComponent(q)}`)).users
 export const adminGrant = (id: string, body: { coins?: number | 'max'; items?: string[] | 'all'; badges?: string[] | 'all' }) => call<{ given: string[] }>('POST', `/admin/users/${id}/grant`, body)
 export const adminRevoke = (id: string, body: { coins?: number; items?: string[] | 'all'; badges?: string[] | 'all' }) => call<{ ok: boolean }>('POST', `/admin/users/${id}/revoke`, body)

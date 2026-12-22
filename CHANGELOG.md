@@ -1,5 +1,29 @@
 # Journal des modifications
 
+## 0.21.0 — Sécurité (lot 1)
+Audit complet du serveur et de l'appli ; 12 failles corrigées. Détail :
+- **Mot de passe fondateur sorti du code** (le dépôt GitHub est public). Il vit désormais dans `data/fondateur.json` (créé par `node outils/hash-fondateur.js`, saisie masquée) ou dans les variables `FOUNDER_SALT` / `FOUNDER_HASH`. Un compte déjà existant continue de marcher sans rien faire. **Change ton mot de passe fondateur** : l'ancienne empreinte est restée visible dans l'historique du dépôt.
+- **Essais de mot de passe** : 5 échecs sur un compte depuis la même adresse = bloqué 15 min ; 15 échecs sur un compte depuis n'importe où = pause de 5 min. Les pseudos inexistants comptent pareil et prennent le même temps (impossible de deviner qui est inscrit).
+- **Adresse réelle du visiteur** : un en-tête falsifié ne permet plus de contourner les limites (dernier élément de `X-Forwarded-For` derrière un tunnel local ; `proxyHops` pour un hébergeur).
+- **Mots de passe** : calcul en arrière-plan (le serveur ne se fige plus), 8 caractères minimum, mots de passe trop courants refusés.
+- **Changer son mot de passe** (Réglages > Sécurité) : enfin possible ; les autres appareils sont déconnectés.
+- **Connexion temps réel** : ticket à usage unique de 30 s au lieu du jeton dans l'adresse (les anciennes applis marchent encore ; `refuserJetonDansAdresse: true` dans `config.json` pour l'interdire).
+- **Fichiers envoyés** : le vrai contenu est vérifié (image, clip, message vocal), plus seulement l'étiquette.
+- **Aperçus de liens** : l'adresse est vérifiée au moment exact de la connexion (plus de détournement par DNS).
+- **En-têtes de sécurité** + politique de contenu de l'appli web (seuls nos scripts s'exécutent), HSTS en https.
+- **Limites** : par adresse (1500/min) et par compte (1200/min), 8 connexions temps réel par compte, nettoyage régulier de la mémoire.
+- **Solidité** : une erreur imprévue est notée sans éteindre le serveur ; délai de lecture des en-têtes ; `keepAlive` adapté aux relais (moins d'erreurs 502 sur Render).
+- **Appli PC** : les liens externes ne s'ouvrent qu'en http(s), la fenêtre ne peut plus être détournée vers un autre site.
+- **Journal des actions du fondateur** (Mode Dieu > Aperçu) et **panneau de santé** : mémoire, disque, état de la sauvegarde GitHub, alertes (disque presque plein, sauvegarde en panne, jeton qui expire).
+- **Compression gzip** des pages et des réponses (l'appli web passe de 800 Ko à 254 Ko).
+- `config.json` écrit de façon sûre (fichier temporaire puis renommage).
+
+## 0.20.1 — Hébergement gratuit sans carte (Render)
+- **Serveur** : nouveau lanceur `serveur/outils/render.js` + `Dockerfile` pour les hébergeurs dont le disque est effacé à chaque redémarrage. Il télécharge l'appli web, restaure les données depuis une **sauvegarde automatique dans un dépôt GitHub privé** (toutes les 5 minutes et à l'arrêt, 3 copies gardées), prépare la configuration, et se réveille lui-même toutes les 10 minutes pour ne pas s'endormir.
+- Sécurité : si la sauvegarde existe mais ne peut pas être relue (jeton expiré, GitHub en panne), le serveur **refuse de démarrer** plutôt que d'écraser tes données avec une base vide.
+- `/api/health` indique l'état de la sauvegarde (`sauvegarde.ok`).
+- Aucun changement pour ceux qui lancent le serveur sur leur PC.
+
 ## 0.20.0 — Nouveau logo et écran de lancement
 - **Nouveau logo** : une bulle de discussion néon (rose, violet, menthe) avec une onde sonore. Remplace le « M » violet : onglet, .exe, .apk, appli web installable, écrans de connexion et d'inscription (l'onde y bouge doucement).
 - **Écran de lancement animé** : la bulle se dessine, l'onde monte, le nom apparaît. Une fois par session ; jamais avec « réduire les animations » ou en mode léger.

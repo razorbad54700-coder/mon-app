@@ -48,7 +48,7 @@ export default function Signup() {
         )}
         <label>Pseudo</label>
         <input value={username} onChange={(e) => setUsername(e.target.value)} required autoComplete="username" />
-        <label>Mot de passe (6 caractères min.)</label>
+        <label>Mot de passe (8 caractères min.)</label>
         <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="new-password" />
         <label>Confirmer le mot de passe</label>
         <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required autoComplete="new-password" />

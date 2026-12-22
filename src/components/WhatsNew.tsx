@@ -3,10 +3,12 @@ import { APP_VERSION } from '../lib/api'
 
 // « Quoi de neuf ? » : s'affiche une fois par version, puis plus.
 const KEY = 'whatsnew:last'
+// la fenêtre ne revient pas pour un simple correctif (0.20.0 -> 0.20.1)
+const NEWS_ID = APP_VERSION.split('.').slice(0, 2).join('.')
 const NEWS: { icon: string; title: string; text: string }[] = [
-  { icon: '💬', title: 'Nouveau logo', text: 'Une bulle de discussion néon avec une onde sonore : messages et vocal. Il est sur l’onglet, l’appli PC, le téléphone et l’écran de connexion.' },
-  { icon: '🎬', title: 'Écran de lancement animé', text: 'La bulle se dessine et l’onde monte à l’ouverture. Une seule fois par session, et jamais avec « réduire les animations ».' },
-  { icon: '🌌', title: 'Nouveau thème « Cosmique »', text: 'Violet profond, rose et menthe, avec un ciel étoilé sur la connexion. À essayer dans Réglages > Apparence.' },
+  { icon: '🔐', title: 'Sécurité renforcée', text: 'Essais de mot de passe répétés bloqués, faux fichiers refusés, liens plus sûrs, connexion temps réel protégée. Tout ça tourne dans le serveur : rien à faire.' },
+  { icon: '🔑', title: 'Changer son mot de passe', text: 'Réglages > Sécurité : tu peux enfin changer ton mot de passe toi-même. Tes autres appareils sont alors déconnectés.' },
+  { icon: '🩺', title: 'Santé du serveur (fondateur)', text: 'Mode Dieu > Aperçu : mémoire, disque, état de la sauvegarde GitHub, journal de tes actions, avec des alertes quand quelque chose ne va pas.' },
 ]
 
 export default function WhatsNew({ blocked }: { blocked: boolean }) {
@@ -15,10 +17,10 @@ export default function WhatsNew({ blocked }: { blocked: boolean }) {
     if (blocked) return
     let last: string | null = null
     try { last = localStorage.getItem(KEY) } catch { /* stockage indisponible */ }
-    if (last !== APP_VERSION) setOpen(true)
+    if (last !== NEWS_ID) setOpen(true)
   }, [blocked])
   if (!open) return null
-  const close = () => { try { localStorage.setItem(KEY, APP_VERSION) } catch { /* ignoré */ } setOpen(false) }
+  const close = () => { try { localStorage.setItem(KEY, NEWS_ID) } catch { /* ignoré */ } setOpen(false) }
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div className="modal whatsnew" role="dialog" aria-label="Quoi de neuf ?">

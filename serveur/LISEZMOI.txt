@@ -196,3 +196,36 @@ Voir le script installer-alwaysdata.sh. Réglage à ajouter dans data/config.jso
 (le script le fait tout seul à la première installation).
 Réglages du site dans le panneau alwaysdata : Type Node.js, commande « node server.js », répertoire www/monapp/serveur,
 Node 24, temps d'inactivité 0. Ton code d'inscription est dans data/config.json.
+
+
+=== Hébergement gratuit sans carte bancaire : Render + sauvegarde GitHub (0.20.1) ===
+Render est gratuit et ne demande pas de carte, mais son disque est EFFACÉ à chaque redémarrage et le service s'endort après 15 minutes.
+MonApp compense : un lanceur (outils/render.js) restaure tes données depuis un dépôt GitHub PRIVÉ au démarrage, les sauvegarde toutes les 5 minutes
+et à l'arrêt, et se réveille tout seul toutes les 10 minutes. En cas de panne brutale, tu peux perdre au plus 5 minutes de messages.
+Variables d'environnement à donner à Render :
+  SYNC_REPO   pseudo/nom-du-depot-prive          (ex. toto/monapp-donnees)
+  SYNC_TOKEN  jeton GitHub « fine-grained », droit Contents : lecture et écriture, uniquement sur ce dépôt
+  WEB_REPO    pseudo/nom-du-depot-public         (celui où tu fais les builds ; il fournit l'appli web)
+  CODE_INSCRIPTION  (facultatif) force le code d'inscription
+Reprendre les comptes d'un serveur qui tourne sur ton PC : arrête-le, puis dans le dossier serveur :  node outils\envoyer-sauvegarde.js
+Si la sauvegarde existe mais ne peut pas être lue (jeton expiré…), le serveur REFUSE de démarrer pour ne pas écraser tes données.
+
+
+=== Sécurité (0.21.0) ===
+Le fichier securite.js regroupe les protections. Rien à régler pour qu'elles marchent. Réglages facultatifs dans data/config.json :
+  "proxyHops": 1                   nombre de relais entre les visiteurs et ton serveur (hébergeur). Sans ça, l'ancien mode est gardé.
+  "refuserJetonDansAdresse": true   refuse les anciennes applis (avant 0.21) pour la connexion temps réel
+  "limiteParMinute": 1500           requêtes par minute et par adresse
+  "limiteUtilisateurParMinute": 1200  requêtes par minute et par compte
+
+MOT DE PASSE DU FONDATEUR
+Il n'est plus écrit dans le code. Pour le CHANGER (conseillé : l'ancienne empreinte reste visible dans l'historique GitHub) :
+  1. Arrête le serveur.
+  2. Dans le dossier serveur :   node outils\hash-fondateur.js
+  3. Tape le nouveau mot de passe (il ne s'affiche pas), puis une 2e fois.
+  4. Relance le serveur et connecte-toi avec le nouveau.
+Le fichier data/fondateur.json est sauvegardé avec le reste (ne le partage jamais). Si tu te trompes de mot de passe, relance l'outil.
+Hébergeur sans disque (Render) : l'outil affiche aussi FOUNDER_SALT et FOUNDER_HASH à copier dans les variables d'environnement.
+
+JOURNAL ET SANTÉ
+Mode Dieu > Aperçu : journal de tes actions d'administration, santé du serveur, alertes.

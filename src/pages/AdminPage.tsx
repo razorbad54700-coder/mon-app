@@ -12,11 +12,18 @@ export default function AdminPage() {
   const { profile } = useAuth()
   const [tab, setTab] = useState<Tab>('overview')
   const [ov, setOv] = useState<api.AdminOverview | null>(null)
+  const [log, setLog] = useState<api.AdminLogRow[]>([])
+  const [health, setHealth] = useState<api.AdminHealth | null>(null)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const say = useCallback((ok: boolean, text: string) => setMsg({ ok, text }), [])
   const fail = useCallback((e: unknown) => say(false, e instanceof Error ? e.message : 'Erreur'), [say])
 
   useEffect(() => { api.adminOverview().then(setOv).catch(fail) }, [fail])
+  useEffect(() => {
+    if (tab !== 'overview') return
+    api.adminLog().then(setLog).catch(() => {})
+    api.adminHealth().then(setHealth).catch(() => {})
+  }, [tab])
   if (!profile?.founder) return <Navigate to="/" replace />
 
   return (
@@ -43,6 +50,29 @@ export default function AdminPage() {
               <div className="stat"><b>{fmtUp(ov.uptimeSec)}</b>serveur allumé</div>
               <div className="stat"><b>{ov.reports ?? 0}</b>signalements</div>
             </div>
+            {health && health.alertes.length > 0 && (
+              <div className="god-list" style={{ borderColor: 'var(--danger)' }}>
+                <b style={{ color: 'var(--danger)' }}>⚠ À régler</b>
+                <ul>{health.alertes.map((a, i) => <li key={i}>{a}</li>)}</ul>
+              </div>
+            )}
+            {health && (
+              <div className="god-list">
+                <b>Santé du serveur</b>
+                <ul>
+                  <li>Version du serveur : {health.version}{health.version !== api.APP_VERSION ? <span className="muted"> (ton appli est en {api.APP_VERSION})</span> : null}</li>
+                  <li>Mémoire utilisée : {health.memoireMo} Mo · {health.connectes} connecté{health.connectes > 1 ? 's' : ''} · {health.comptes} comptes</li>
+                  <li>Base de données : {health.baseMo ?? '?'} Mo{health.disque ? ` · disque libre : ${health.disque.libreMo} Mo sur ${health.disque.totalMo} Mo` : ''}</li>
+                  <li>
+                    Sauvegarde GitHub :{' '}
+                    {health.sauvegarde
+                      ? <>{health.sauvegarde.ok ? '✅ en marche' : '❌ en panne'}{health.sauvegarde.dernierEnvoiSec != null ? ` · dernier envoi il y a ${Math.max(1, Math.round(health.sauvegarde.dernierEnvoiSec / 60))} min` : ''}{health.sauvegarde.jetonExpireLe ? ` · jeton valable jusqu’au ${new Date(health.sauvegarde.jetonExpireLe).toLocaleDateString('fr-FR')}` : ''}{' '}
+                          <button className="small ghost" onClick={() => void api.adminSyncNow().then(() => api.adminHealth().then(setHealth)).then(() => say(true, 'Sauvegarde envoyée')).catch(fail)}>Envoyer maintenant</button></>
+                      : <span className="muted">pas utilisée sur ce serveur</span>}
+                  </li>
+                </ul>
+              </div>
+            )}
             <p className="muted">Code d’inscription : <b>{ov.signupCode ?? 'aucun'}</b></p>
             <div className="god-list">
               <b>Ce que le Mode Dieu te donne :</b>
@@ -52,6 +82,11 @@ export default function AdminPage() {
                 <li>Toutes les quêtes comptent comme accomplies.</li>
                 <li>Onglet « Joueurs » : donner ou retirer n’importe quoi à n’importe qui, y compris des pièces illimitées ou « tout le catalogue » en un clic.</li>
               </ul>
+            </div>
+            <div className="god-list">
+              <b>Journal de tes actions d’administration</b>
+              {log.length === 0 && <p className="muted">Rien pour l’instant.</p>}
+              <ul>{log.slice(0, 30).map((l, i) => <li key={i}><span className="muted">{new Date(l.at).toLocaleString('fr-FR')}</span> · {l.text}</li>)}</ul>
             </div>
           </>
         )}

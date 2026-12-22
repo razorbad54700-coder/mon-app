@@ -524,24 +524,53 @@ ${row('Dernière sauvegarde', i.lastBackup ? new Date(i.lastBackup).toLocaleStri
     if (!ips.length || ips.some(isPrivateIp)) throw bad('Adresse non autorisée.')
     return url
   }
+  // v0.21 : la vérification de l'adresse se fait au moment exact de la connexion (lookup fixé), pour qu'un site
+  // ne puisse pas répondre « adresse publique » à la vérification puis « adresse interne » à la vraie connexion.
+  function pinnedLookup(hostname, opts, cb) {
+    dns.lookup(hostname, { all: true }).then((list) => {
+      if (!list.length || list.some((x) => isPrivateIp(x.address))) return cb(new Error('Adresse non autorisée.'))
+      if (opts && opts.all) return cb(null, list)
+      cb(null, list[0].address, list[0].family)
+    }, cb)
+  }
+  const zlib = require('zlib')
+  const httpMod = require('http'), httpsMod = require('https')
+  function getOnce(url, maxBytes, accept) {
+    return new Promise((resolve, reject) => {
+      const mod = url.protocol === 'https:' ? httpsMod : httpMod
+      let done = false
+      const finish = (fn, v) => { if (done) return; done = true; clearTimeout(timer); fn(v) }
+      const req = mod.request(url, { method: 'GET', lookup: pinnedLookup, agent: false, headers: { 'user-agent': 'Mozilla/5.0 (compatible; MonAppBot/1.0)', accept, 'accept-encoding': 'gzip, deflate' } }, (r) => {
+        const status = r.statusCode || 0
+        const loc = r.headers.location
+        if (status >= 300 && status < 400 && loc) { r.resume(); return finish(resolve, { status, location: loc }) }
+        if (status < 200 || status >= 300) { r.resume(); return finish(resolve, { status }) }
+        const enc = String(r.headers['content-encoding'] || '').toLowerCase()
+        const src = enc === 'gzip' ? r.pipe(zlib.createGunzip()) : enc === 'deflate' ? r.pipe(zlib.createInflate()) : r
+        const chunks = []
+        let size = 0
+        src.on('data', (c) => {
+          size += c.length
+          chunks.push(c)
+          if (size >= maxBytes) { r.destroy(); src.destroy && src.destroy(); finish(resolve, { status, type: r.headers['content-type'] || '', buf: Buffer.concat(chunks).subarray(0, maxBytes) }) }
+        })
+        src.on('end', () => finish(resolve, { status, type: r.headers['content-type'] || '', buf: Buffer.concat(chunks) }))
+        src.on('error', (e) => finish(reject, e))
+        r.on('error', (e) => finish(reject, e))
+      })
+      const timer = setTimeout(() => { req.destroy(); finish(reject, new Error('Le site met trop de temps à répondre.')) }, 6000)
+      req.on('error', (e) => finish(reject, e))
+      req.end()
+    })
+  }
   async function fetchLimited(u, maxBytes, accept) {
     for (let i = 0; i < 4; i++) {
       const url = await safeUrl(u)
-      const r = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(4500), headers: { 'user-agent': 'Mozilla/5.0 (compatible; MonAppBot/1.0)', accept } })
-      const loc = r.headers.get('location')
-      if (r.status >= 300 && r.status < 400 && loc) { u = new URL(loc, url).href; continue }
-      if (!r.ok) throw bad(`Le site a répondu ${r.status}.`)
-      const chunks = []
-      let size = 0
-      const reader = r.body.getReader()
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        size += value.length
-        chunks.push(Buffer.from(value))
-        if (size >= maxBytes) { reader.cancel().catch(() => {}); break }
-      }
-      return { type: r.headers.get('content-type') || '', buf: Buffer.concat(chunks), url: url.href }
+      let r
+      try { r = await getOnce(url, maxBytes, accept) } catch (e) { throw bad(/non autoris/i.test(e.message) ? 'Adresse non autorisée.' : 'Le site ne répond pas.') }
+      if (r.status >= 300 && r.status < 400 && r.location) { u = new URL(r.location, url).href; continue }
+      if (r.status < 200 || r.status >= 300) throw bad(`Le site a répondu ${r.status}.`)
+      return { type: r.type, buf: r.buf, url: url.href }
     }
     throw bad('Trop de redirections.')
   }
@@ -913,6 +942,7 @@ ${row('Dernière sauvegarde', i.lastBackup ? new Date(i.lastBackup).toLocaleStri
       checkQuota(4 * 1024 * 1024)
       const buf = await readRaw(req, 4 * 1024 * 1024)
       if (buf.length < 500) throw bad('Message vocal vide.')
+      if (!require('./securite.js').matchesMime(buf, type)) throw bad('Message vocal invalide (format non reconnu).')
       const wave = String(url.searchParams.get('wave') || '')
       const dur = Math.max(1, Math.min(180, Number(url.searchParams.get('dur')) || 0))
       if (wave && !/^[0-9]{8,64}$/.test(wave)) throw bad('Forme d\'onde invalide.')

@@ -18,8 +18,14 @@ const CLIP_DIR = dir('clips')
 const SOUND_DIR = dir('sons')
 
 // ---------- Configuration ----------
-const VERSION = '0.20.0'
+const VERSION = '0.21.0'
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json')
+// Écrit dans un fichier temporaire puis le renomme : si le courant ou le disque lâche au mauvais moment, l'ancien fichier reste intact.
+function writeFileAtomic(file, text) {
+  const tmp = `${file}.${process.pid}.tmp`
+  fs.writeFileSync(tmp, text)
+  fs.renameSync(tmp, file)
+}
 let config
 try {
   config = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'))
@@ -28,7 +34,7 @@ try {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
   const code = Array.from(crypto.randomBytes(6), (b) => alphabet[b % alphabet.length]).join('')
   config = { codeInscription: code }
-  fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2))
+  writeFileAtomic(CONFIG_FILE, JSON.stringify(config, null, 2))
 }
 
 // ---------- Stockage : base SQLite (v0.18). Les anciens fichiers JSON sont repris automatiquement au premier lancement ----------
@@ -112,10 +118,15 @@ function saveMsgs() {
     persist(() => STORE.saveMsgs(msgs))
   }, 400)
 }
+let exiting = false
 for (const sig of ['SIGINT', 'SIGTERM']) {
-  process.on(sig, () => {
+  process.on(sig, async () => {
+    if (exiting) return
+    exiting = true
     saveNow()
     STORE.close()
+    // hébergeurs sans disque durable : dernière sauvegarde GitHub avant l'arrêt (voir outils/render.js)
+    try { if (typeof globalThis.__monappOnExit === 'function') await globalThis.__monappOnExit() } catch { /* ignoré */ }
     process.exit(0)
   })
 }
@@ -177,6 +188,7 @@ function dataUrl(v, types, maxBytes, label) {
   if (!m) throw bad(`${label} invalide.`)
   const buf = Buffer.from(m[2], 'base64')
   if (buf.length > maxBytes) throw bad(`${label} trop lourd (${Math.round(maxBytes / 1024)} Ko max).`)
+  if (!SEC.matchesMime(buf, m[1])) throw bad(`${label} : le fichier ne correspond pas à son format.`)
   return { mime: m[1], buf }
 }
 
@@ -187,6 +199,18 @@ function sameHash(a, b) {
   const x = Buffer.from(a, 'hex')
   const y = Buffer.from(b, 'hex')
   return x.length === y.length && crypto.timingSafeEqual(x, y)
+}
+// v0.21 : protections regroupées dans securite.js (testées à part)
+const SEC = require('./securite.js')
+const hashAsync = SEC.makeHasher()
+const DUMMY_SALT = crypto.randomBytes(16).toString('hex') // pour répondre aussi lentement quand le pseudo n'existe pas
+const busy = () => new HttpError(503, 'Le serveur est très sollicité, réessaie dans quelques secondes.')
+async function hashOf(password, salt) {
+  try { return await hashAsync(String(password).slice(0, 1000), salt) } catch (e) { if (e && e.code === 'BUSY') throw busy(); throw e }
+}
+async function passwordOk(user, pw) {
+  if (typeof pw !== 'string' || !user || user.googleOnly) return false
+  return sameHash(await hashOf(pw, user.salt), user.hash)
 }
 
 // ---------- Utilisateurs ----------
@@ -329,14 +353,22 @@ const dropSessionsOf = (userId, exceptKey) => {
 }
 
 
-// ---------- COMPTE FONDATEUR (codé en dur, recréé à chaque démarrage → présent dans toutes les sauvegardes) ----------
-// Seul le HASH du mot de passe est dans le code (jamais le mot de passe lui-même).
-// Pour le changer : node serveur/outils/hash-fondateur.js "NouveauMotDePasse" puis colle le résultat ci-dessous.
+// ---------- COMPTE FONDATEUR ----------
+// v0.21 : le mot de passe (même haché) n'est plus écrit dans le code, puisque le dépôt GitHub est public.
+// Les identifiants du fondateur viennent, dans l'ordre :
+//   1. du fichier data/fondateur.json  (créé par : node outils/hash-fondateur.js)
+//   2. des variables FOUNDER_SALT et FOUNDER_HASH (hébergeur sans disque)
+//   3. sinon, de ce qui est déjà enregistré dans la base (le compte existe déjà : rien ne change pour toi)
 const FOUNDER_ID = 'fondateur-mp4mc-0001'
-const FOUNDER = {
-  username: 'MP4_MC',
-  salt: 'mp4mc-fondateur-0001-a7f3c91e5b2d4086',
-  hash: '627e936b35d8c1c2672cb3dc0905e9484d3765d0a1806939b642fb894291ff42e3545e7ae6d00ac7a934d588b447e68f09aef88d137fd4885b20b4b7dfd516bd',
+const FOUNDER = { username: 'MP4_MC' }
+function founderCreds() {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'fondateur.json'), 'utf8'))
+    if (/^[\w-]{8,100}$/.test(String(j.salt)) && /^[0-9a-f]{128}$/.test(String(j.hash))) return { salt: j.salt, hash: j.hash }
+  } catch { /* pas de fichier */ }
+  const sa = process.env.FOUNDER_SALT, ha = process.env.FOUNDER_HASH
+  if (sa && /^[\w-]{8,100}$/.test(sa) && /^[0-9a-f]{128}$/.test(ha || '')) return { salt: sa, hash: ha }
+  return null
 }
 function ensureFounder() {
   // Si quelqu'un a déjà pris le pseudo avant, on le renomme poliment
@@ -348,9 +380,15 @@ function ensureFounder() {
     }
   }
   let u = db.users[FOUNDER_ID]
+  const creds = founderCreds()
+  if (!u && !creds) {
+    console.log('  Compte fondateur : aucun identifiant trouvé, le compte n\'est pas créé.')
+    console.log('  → Lance « node outils/hash-fondateur.js » dans le dossier serveur (ou renseigne FOUNDER_SALT et FOUNDER_HASH).')
+    return
+  }
   if (!u) {
     u = db.users[FOUNDER_ID] = {
-      id: FOUNDER_ID, username: FOUNDER.username, salt: FOUNDER.salt, hash: FOUNDER.hash, bio: 'Fondateur de MonApp 👑', avatar: null, avatarV: 0,
+      id: FOUNDER_ID, username: FOUNDER.username, salt: creds.salt, hash: creds.hash, bio: 'Fondateur de MonApp 👑', avatar: null, avatarV: 0,
       status: 'online', name_color: '#ffd000', name_font: 'sans', name_effect: 'none',
       pronouns: '', location: '', custom_status: null, links: [], banner_color: '#3a2a00', banner: null, bannerV: 0,
       created: Date.now(), lastSeen: Date.now(),
@@ -360,8 +398,7 @@ function ensureFounder() {
     }
   }
   u.username = FOUNDER.username
-  u.salt = FOUNDER.salt
-  u.hash = FOUNDER.hash
+  if (creds) { u.salt = creds.salt; u.hash = creds.hash }
   u.founder = true
   u.disabled = false
   delete u.googleOnly
@@ -1216,16 +1253,11 @@ google.accounts.id.renderButton(document.getElementById('g'),{theme:'filled_blue
 // ---------- Limite anti-force-brute ----------
 // Derrière le tunnel, toutes les connexions viennent de 127.0.0.1 : on lit alors la vraie adresse
 // dans l'en-tête du tunnel. Pour une connexion directe, on ignore ces en-têtes (faciles à falsifier).
-const isLoopback = (a) => a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1'
-function clientIp(req) {
-  const a = req.socket.remoteAddress
-  // config.trustProxy = true : hébergeur qui place un relais devant le serveur (alwaysdata, etc.)
-  if (isLoopback(a) || config.trustProxy === true) {
-    const h = req.headers['cf-connecting-ip'] || String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
-    if (h) return h
-  }
-  return a
-}
+const isLoopback = SEC.isLoopback
+// Voir securite.js : en-têtes falsifiables ignorés, dernier élément de X-Forwarded-For derrière un tunnel local.
+// config.proxyHops = nombre de relais devant le serveur (hébergeur) pour lire la bonne adresse.
+const clientIp = SEC.makeClientIp(() => config, () => TUNNEL_MODE === 'cloudflare')
+
 const attempts = new Map()
 function limit(req) {
   const ip = clientIp(req)
@@ -1234,6 +1266,16 @@ function limit(req) {
   if (!a || now > a.reset) return void attempts.set(ip, { n: 1, reset: now + 5 * 60 * 1000 })
   if (++a.n > 20) throw new HttpError(429, 'Trop de tentatives, réessaie dans quelques minutes.')
 }
+// v0.21 : blocage des essais répétés (par adresse et par compte), limites générales, tickets de connexion temps réel
+const LOGIN_GUARD = SEC.makeLoginGuard()
+const IP_LIMIT = SEC.makeRateLimiter(Number(config.limiteParMinute) > 0 ? Number(config.limiteParMinute) : 1500)
+const USER_LIMIT = SEC.makeRateLimiter(Number(config.limiteUtilisateurParMinute) > 0 ? Number(config.limiteUtilisateurParMinute) : 1200)
+const TICKETS = SEC.makeTickets()
+setInterval(() => {
+  LOGIN_GUARD.sweep(); IP_LIMIT.sweep(); USER_LIMIT.sweep()
+  const t = Date.now()
+  for (const [k, v] of attempts) if (t > v.reset) attempts.delete(k)
+}, 60e3).unref()
 
 // Anti-raid : nombre de créations de comptes par adresse et par heure (config.signupsParHeure, 6 par défaut ; 0 = pas de limite)
 const signupLog = new Map()
@@ -1261,8 +1303,15 @@ const CGU_DEFAUT = `Règles de ce serveur
 L'administrateur peut modifier ce texte dans le fichier data/cgu.txt.`
 
 // ---------- HTTP ----------
+const zlib = require('zlib')
+const COMPRESSIBLE = /(text\/|javascript|json|svg|xml)/i
 function send(res, status, body, headers = {}) {
-  const data = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)
+  let data = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)
+  // v0.21 : réponses compressées (gzip) quand le navigateur sait les lire : 3 à 4 fois moins de données
+  if (res.acceptsGzip && !headers['Content-Encoding'] && data.length > 1400 && data.length < 4e6 && COMPRESSIBLE.test(headers['Content-Type'] || 'application/json')) {
+    data = zlib.gzipSync(data, { level: 5 })
+    headers = { ...headers, 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' }
+  }
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', ...headers })
   res.end(data)
 }
@@ -1297,6 +1346,7 @@ function authUser(req) {
   const sess = m && getSession(m[1])
   const user = sess && db.users[sess.u]
   if (!user || user.disabled) throw new HttpError(401, 'Session expirée, reconnecte-toi.')
+  if (!USER_LIMIT.hit(user.id)) throw new HttpError(429, 'Trop de requêtes, ralentis un peu.')
   user.lastSeen = Date.now()
   return { user, token: m[1] }
 }
@@ -1329,6 +1379,7 @@ const WEB_HOME_MISSING = `<!doctype html><meta charset="utf-8"><meta name="viewp
 <p>Il n'y a pas encore d'appli web ici. Pour que tes amis puissent s'en servir directement dans leur navigateur (sans rien installer),
 télécharge <b>MonApp-Web.zip</b> (GitHub, onglet Releases ou Actions) et décompresse-le dans le dossier <code>serveur/web</code>, puis recharge cette page.</p>
 <p>Sinon, ils peuvent utiliser l'appli Windows ou Android avec l'adresse de ce serveur.</p></body>`
+const GZ_CACHE = new Map()
 function serveWeb(req, res, p) {
   if (!webReady()) {
     if (p === '/') return send(res, 200, WEB_HOME_MISSING, { 'Content-Type': 'text/html; charset=utf-8' }), true
@@ -1355,7 +1406,16 @@ function serveWeb(req, res, p) {
     // indique à l'appli qu'elle est servie par le serveur : elle utilisera cette adresse sans rien demander
     data = Buffer.from(data.toString('utf8').replace('<head>', '<head><script>window.__MONAPP_HOSTED__=true</script>'))
     headers['Cache-Control'] = 'no-cache'
+    headers['Content-Security-Policy'] = SEC.cspFor(data.toString('utf8')) // v0.21 : seuls nos propres scripts s'exécutent
   } else if (/\/assets\//.test(file.replace(/\\/g, '/'))) headers['Cache-Control'] = FOREVER
+  if (res.acceptsGzip && COMPRESSIBLE.test(type) && data.length > 1400) {
+    const key = `${file}|${st ? st.mtimeMs : 0}|${data.length}`
+    let z = GZ_CACHE.get(key)
+    if (!z) { z = zlib.gzipSync(data, { level: 9 }); if (GZ_CACHE.size > 100) GZ_CACHE.clear(); GZ_CACHE.set(key, z) }
+    data = z
+    headers['Content-Encoding'] = 'gzip'
+    headers.Vary = 'Accept-Encoding'
+  }
   send(res, 200, data, headers)
   return true
 }
@@ -1469,7 +1529,7 @@ async function startTunnel() {
   })
 }
 let shuttingDown = false
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { shuttingDown = true; try { tunnel.proc?.kill() } catch { /* ignoré */ } process.exit(0) })
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { shuttingDown = true; try { tunnel.proc?.kill() } catch { /* ignoré */ } if (typeof globalThis.__monappOnExit !== 'function') process.exit(0) })
 process.on('exit', () => { shuttingDown = true; try { tunnel.proc?.kill() } catch { /* ignoré */ } })
 
 async function route(req, res) {
@@ -1489,7 +1549,7 @@ async function route(req, res) {
   if (p === '/api/health' && (method === 'GET' || method === 'HEAD')) {
     let dbOk = true
     try { STORE._sql.prepare('SELECT 1').get() } catch { dbOk = false }
-    return send(res, dbOk ? 200 : 503, { ok: dbOk, version: VERSION, uptime: Math.round(process.uptime()), connectes: clients.size })
+    return send(res, dbOk ? 200 : 503, { ok: dbOk, version: VERSION, uptime: Math.round(process.uptime()), connectes: clients.size, ...(globalThis.__monappSync ? { sauvegarde: globalThis.__monappSync.status() } : {}) })
   }
   if (p === '/cgu' && method === 'GET') {
     let txt = CGU_DEFAUT
@@ -1516,11 +1576,15 @@ async function route(req, res) {
   if ((m = /^\/api\/sounds\/([\w-]+\.(?:mp3|wav|ogg|webm))$/.exec(p)) && method === 'GET') return serveFile(res, SOUND_DIR, m[1], SOUND_TYPES)
 
   if (p === '/api/events' && method === 'GET') {
+    // v0.21 : ticket court à usage unique (le jeton de session ne passe plus dans l'adresse).
+    // Les anciennes applis envoient encore ?token=… : accepté, sauf si config.refuserJetonDansAdresse = true.
     const t = url.searchParams.get('token') || ''
-    const userId = getSession(t)?.u
+    const userId = TICKETS.use(url.searchParams.get('ticket')) || (config.refuserJetonDansAdresse === true ? null : getSession(t)?.u)
     if (!userId || !db.users[userId]) throw new HttpError(401, 'Session expirée, reconnecte-toi.')
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' })
     res.write(': connecté\n\n')
+    const mineSse = [...clients].filter((x) => x.userId === userId)
+    if (mineSse.length >= 8) { try { mineSse[0].res.end() } catch { /* déjà fermé */ } clients.delete(mineSse[0]) } // plafond : 8 connexions par compte
     const c = { res, userId }
     clients.add(c)
     db.users[userId].lastSeen = Date.now()
@@ -1601,12 +1665,12 @@ async function route(req, res) {
       throw new HttpError(403, "Code d'inscription incorrect.")
     signupLimit(req)
     const username = name(b.username, 1, 64, 'Pseudo')
-    if (typeof b.password !== 'string' || b.password.length < 6 || b.password.length > 200)
-      throw bad('Le mot de passe doit faire au moins 6 caractères.')
+    const pwProblem = SEC.checkPassword(b.password, username)
+    if (pwProblem) throw bad(pwProblem)
     if (usernameTaken(username)) throw new HttpError(409, 'Ce pseudo est déjà pris (ou ressemble trop à un pseudo existant).')
     const salt = crypto.randomBytes(16).toString('hex')
     const user = {
-      id: uid(), username, salt, hash: hash(b.password, salt), bio: '', avatar: null, avatarV: 0,
+      id: uid(), username, salt, hash: await hashOf(b.password, salt), bio: '', avatar: null, avatarV: 0,
       status: 'online', name_color: '#ffffff', name_font: 'sans', name_effect: 'none',
       pronouns: '', location: '', custom_status: null, links: [], banner_color: '', banner: null, bannerV: 0,
       created: Date.now(), lastSeen: Date.now(),
@@ -1621,9 +1685,19 @@ async function route(req, res) {
     limit(req)
     const b = await readBody(req)
     const key = nameKey(String(b.username || '').trim())
+    const ip = clientIp(req)
+    const blocked = LOGIN_GUARD.check(ip, key)
+    if (blocked) throw new HttpError(429, blocked.msg)
     const user = Object.values(db.users).find((u) => nameKey(u.username) === key)
-    if (!user || user.googleOnly || typeof b.password !== 'string' || !sameHash(hash(b.password, user.salt), user.hash))
+    // même durée de calcul que le pseudo existe ou non : impossible de deviner qui est inscrit
+    const good = user && !user.googleOnly && typeof b.password === 'string'
+      ? sameHash(await hashOf(b.password, user.salt), user.hash)
+      : (await hashOf(typeof b.password === 'string' ? b.password : '', DUMMY_SALT), false)
+    if (!good) {
+      LOGIN_GUARD.fail(ip, key)
       throw new HttpError(401, 'Pseudo ou mot de passe incorrect.')
+    }
+    LOGIN_GUARD.ok(ip, key)
     if (user.disabled) throw new HttpError(403, 'Ce compte a été désactivé par le fondateur.')
     if (user.totp?.enabled) return send(res, 200, { need2fa: true, ticket: issueTicket(user.id) })
     user.lastSeen = Date.now()
@@ -1649,6 +1723,26 @@ async function route(req, res) {
   if (EX && (await EX.handle(req, res, p, method, url, user))) return
   if (AR && (await AR.handle(req, res, p, method, url, user))) return
   if (SO && (await SO.handle(req, res, p, method, url, user))) return
+
+  if (p === '/api/events/ticket' && method === 'POST') return send(res, 200, { ticket: TICKETS.issue(user.id) })
+
+  if (p === '/api/me/password' && method === 'POST') {
+    const b = await readBody(req)
+    const gk = `u:${user.id}`, gip = clientIp(req)
+    const gb = LOGIN_GUARD.check(gip, gk)
+    if (gb) throw new HttpError(429, gb.msg)
+    if (user.googleOnly) throw bad('Ce compte se connecte avec Google : il n’a pas de mot de passe à changer.')
+    if (user.id === FOUNDER_ID && founderCreds()) throw forbidden('Le mot de passe du fondateur se change avec « node outils/hash-fondateur.js » sur ton PC.')
+    if (!(await passwordOk(user, b.oldPassword))) { LOGIN_GUARD.fail(gip, gk); throw bad('Ton mot de passe actuel est incorrect.') }
+    LOGIN_GUARD.ok(gip, gk)
+    const problem = SEC.checkPassword(b.newPassword, user.username)
+    if (problem) throw bad(problem)
+    user.salt = crypto.randomBytes(16).toString('hex')
+    user.hash = await hashOf(b.newPassword, user.salt)
+    dropSessionsOf(user.id, SKEY(token)) // les autres appareils doivent se reconnecter
+    save()
+    return send(res, 200, { ok: true })
+  }
 
   if (p === '/api/logout' && method === 'POST') {
     delete db.sessions[SKEY(token)]
@@ -1690,8 +1784,12 @@ async function route(req, res) {
   if (p === '/api/me/2fa/disable' && method === 'POST') {
     const b = await readBody(req)
     if (!user.totp?.enabled) throw bad('La double sécurité n’est pas active.')
-    if (!user.googleOnly && !sameHash(hash(String(b.password || ''), user.salt), user.hash)) throw bad('Mot de passe incorrect.')
-    if (!checkSecondFactor(user, b.code)) throw bad('Code incorrect.')
+    const gk = `u:${user.id}`, gip = clientIp(req)
+    const gb = LOGIN_GUARD.check(gip, gk)
+    if (gb) throw new HttpError(429, gb.msg)
+    if (!user.googleOnly && !(await passwordOk(user, b.password))) { LOGIN_GUARD.fail(gip, gk); throw bad('Mot de passe incorrect.') }
+    if (!checkSecondFactor(user, b.code)) { LOGIN_GUARD.fail(gip, gk); throw bad('Code incorrect.') }
+    LOGIN_GUARD.ok(gip, gk)
     user.totp = undefined
     save()
     return send(res, 200, { ok: true })
@@ -2002,9 +2100,41 @@ async function route(req, res) {
       return send(res, 200, { users: list })
     }
 
+    if (p === '/api/admin/health' && method === 'GET') {
+      const mem = process.memoryUsage()
+      let disk = null
+      try { const sf = fs.statfsSync(DATA_DIR); disk = { libreMo: Math.round((sf.bavail * sf.bsize) / 1048576), totalMo: Math.round((sf.blocks * sf.bsize) / 1048576) } } catch { /* système sans statfs */ }
+      let baseMo = null
+      try { baseMo = Math.round(fs.statSync(path.join(DB_DIR, 'monapp.db')).size / 104857.6) / 10 } catch { /* pas encore de base */ }
+      const sync = globalThis.__monappSync ? globalThis.__monappSync.status() : null
+      const alertes = []
+      if (disk && disk.libreMo < 200) alertes.push(`Il ne reste que ${disk.libreMo} Mo d’espace disque : libère de la place avant de perdre des messages.`)
+      if (mem.rss > 400 * 1048576 && process.env.RENDER) alertes.push(`Le serveur utilise ${Math.round(mem.rss / 1048576)} Mo de mémoire (limite gratuite Render : 512 Mo).`)
+      if (sync && !sync.ok) alertes.push(`La sauvegarde GitHub ne fonctionne plus : ${sync.derniereErreur || 'cause inconnue'}. Tes données ne sont plus protégées.`)
+      if (sync && sync.jetonExpireLe) {
+        const jours = Math.ceil((sync.jetonExpireLe - Date.now()) / 86400e3)
+        if (jours <= 14) alertes.push(jours > 0 ? `Le jeton GitHub de la sauvegarde expire dans ${jours} jour${jours > 1 ? 's' : ''} : crée-en un nouveau et remplace SYNC_TOKEN.` : 'Le jeton GitHub de la sauvegarde a expiré.')
+      }
+      if (!globalThis.__monappSync && process.env.RENDER) alertes.push('Aucune sauvegarde GitHub configurée : à chaque redémarrage de Render, les données sont perdues.')
+      return send(res, 200, {
+        version: VERSION, demarreDepuisSec: Math.round(process.uptime()), memoireMo: Math.round(mem.rss / 1048576), connectes: clients.size,
+        comptes: Object.keys(db.users).length, disque: disk, baseMo, sauvegarde: sync, alertes,
+      })
+    }
+    if (p === '/api/admin/sync-now' && method === 'POST') {
+      if (!globalThis.__monappSync) throw bad('Aucune sauvegarde GitHub n’est configurée sur ce serveur.')
+      await globalThis.__monappSync.run()
+      return send(res, 200, { sauvegarde: globalThis.__monappSync.status() })
+    }
+    if (p === '/api/admin/log' && method === 'GET') return send(res, 200, { log: (db.adminLog || []).slice(-200).reverse() })
     if ((m = /^\/api\/admin\/users\/([\w-]+)\/(grant|revoke|disable|password)$/.exec(p)) && method === 'POST') {
       const target = db.users[m[1]]
       if (!target) throw new HttpError(404, 'Utilisateur introuvable.')
+      {
+        const what = { grant: 'a donné des objets ou des pièces à', revoke: 'a retiré des objets à', disable: 'a changé l’état (actif/désactivé) de', password: 'a réinitialisé le mot de passe de' }[m[2]]
+        ;(db.adminLog ??= []).push({ at: Date.now(), by: user.username, text: `${user.username} ${what} ${target.username}` })
+        while (db.adminLog.length > 500) db.adminLog.shift()
+      }
       const b = await readBody(req)
       eco(target)
       const itemsOf = (v) => (v === 'all' ? SHOP.map((i) => i.id) : Array.isArray(v) ? v.filter((id) => SHOP_BY[id]) : [])
@@ -2056,9 +2186,10 @@ async function route(req, res) {
         return send(res, 200, { ok: true, disabled: target.disabled })
       }
       if (m[2] === 'password') {
-        if (typeof b.password !== 'string' || b.password.length < 6 || b.password.length > 200) throw bad('Mot de passe : 6 caractères minimum.')
+        const pwProblem = SEC.checkPassword(b.password, target.username)
+        if (pwProblem) throw bad(pwProblem)
         target.salt = crypto.randomBytes(16).toString('hex')
-        target.hash = hash(b.password, target.salt)
+        target.hash = await hashOf(b.password, target.salt)
         target.googleOnly = false
         dropSessionsOf(target.id)
         save()
@@ -3043,6 +3174,7 @@ async function route(req, res) {
     if (EX) EX.checkQuota(30 * 1024 * 1024)
     const buf = await readRaw(req, 30 * 1024 * 1024)
     if (buf.length < 1000) throw bad('Clip vide.')
+    if (!SEC.matchesMime(buf, 'video/webm')) throw bad('Clip invalide (ce n’est pas une vidéo WebM).')
     const file = `${uid()}.webm`
     fs.writeFileSync(path.join(CLIP_DIR, file), buf)
     const caption = freeText(decodeURIComponent(url.searchParams.get('caption') || ''), 200, 'Légende').replace(/\n/g, ' ')
@@ -3420,6 +3552,10 @@ let AR = null
 AR = require('./arcade.js')({ db, send, readBody, bad, HttpError, clients, push, save, serverOfChannel, canSee, findChannelServer, has, eco, earn, checkBadges })
 
 const server = http.createServer(async (req, res) => {
+  const viaProxy = isLoopback(req.socket.remoteAddress) || config.trustProxy === true
+  const isHttps = Boolean(req.socket.encrypted) || (viaProxy && String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https')
+  for (const [k, v] of Object.entries(SEC.baseHeaders(isHttps))) res.setHeader(k, v)
+  res.acceptsGzip = /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS')
@@ -3428,6 +3564,9 @@ const server = http.createServer(async (req, res) => {
     return res.end()
   }
   try {
+    const pth = String(req.url || '').split('?')[0]
+    if (pth.startsWith('/api/') && pth !== '/api/events' && !IP_LIMIT.hit(clientIp(req)))
+      return send(res, 429, { error: 'Trop de requêtes depuis cette connexion, ralentis un peu.' }, { 'Retry-After': '30' })
     await route(req, res)
   } catch (e) {
     if (e instanceof HttpError) send(res, e.status, { error: e.message })
@@ -3516,6 +3655,22 @@ server.on('upgrade', (req, socket) => {
 
 // Hébergeurs (alwaysdata…) : l'adresse d'écoute est donnée par la variable IP
 const LISTEN_HOST = process.env.IP || process.env.HOST || undefined
+// v0.21 : solidité. Un client trop lent à envoyer ses en-têtes est coupé ; le serveur reste ouvert un peu plus
+// longtemps que le relais de l'hébergeur (évite des erreurs 502) ; une erreur imprévue est notée sans éteindre le serveur.
+server.headersTimeout = 30e3
+server.keepAliveTimeout = 65e3
+server.on('clientError', (_err, socket) => { try { socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n') } catch { /* déjà fermé */ } })
+let recentCrashes = []
+const survive = (kind) => (err) => {
+  console.error(`[${kind}]`, (err && err.stack) || err)
+  const t = Date.now()
+  recentCrashes = recentCrashes.filter((x) => t - x < 10e3)
+  recentCrashes.push(t)
+  if (recentCrashes.length > 10) { console.error('Trop d\'erreurs d\'affilée : arrêt pour repartir proprement.'); process.exit(1) }
+}
+process.on('uncaughtException', survive('erreur non gérée'))
+process.on('unhandledRejection', survive('promesse refusée'))
+
 server.listen(PORT, LISTEN_HOST, () => {
   console.log('==============================================')
   console.log('  MonApp — serveur démarré')
